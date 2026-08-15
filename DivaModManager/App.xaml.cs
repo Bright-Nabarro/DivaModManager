@@ -76,11 +76,11 @@ namespace DivaModManager
             }
             if (Global.IsWine)
             {
-                var ret = WindowHelper.MessageBoxOpen(78);
-                if (ret == MessageBoxResult.Cancel)
-                {
-                    Environment.Exit(0);
-                }
+                //var ret = WindowHelper.MessageBoxOpen(78);
+                //if (ret == MessageBoxResult.Cancel)
+                //{
+                //    Environment.Exit(0);
+                //}
             }
 
             ConfigJson.InitConfig();
@@ -90,10 +90,14 @@ namespace DivaModManager
 
             SetLanguage();
 
-            if (Global.ConfigToml.GitHubSposorsWindow || Global.IsUpdateConfigVersion)
+            if (Global.ConfigToml.GitHubSposorsWindow)
             {
                 var resWindow = WindowHelper.DMMWindowOpenAsync(87).Result;
-                if (resWindow == WindowHelper.WindowCloseStatus.YesCheck) { Global.ConfigToml.GitHubSposorsWindow = false; }
+                if (resWindow is WindowHelper.WindowCloseStatus.YesCheck or WindowHelper.WindowCloseStatus.NoCheck)
+                {
+                    Global.ConfigToml.GitHubSposorsWindow = false;
+                    Global.ConfigToml.Update();
+                }
             }
 
             if ((int)Logger.Mode >= (int)Logger.DEBUG_MODE.DEBUG && Global.ConfigToml.DebugDialog)
