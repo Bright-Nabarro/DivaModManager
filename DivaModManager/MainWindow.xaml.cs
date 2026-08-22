@@ -321,6 +321,10 @@ namespace DivaModManager
             {
                 GongSolutions.Wpf.DragDrop.DragDrop.SetShowAlwaysDropTargetAdorner(ModGrid, false);
                 GongSolutions.Wpf.DragDrop.DragDrop.SetUseDefaultDragAdorner(ModGrid, false);
+
+                // The blur effect invalidates an expanded area outside the image and
+                // can corrupt neighbouring controls under Wine/gamescope.
+                PreviewBG.Effect = null;
             }
 
             await App.Current.Dispatcher.InvokeAsync(() => OnFirstOpenAsync());

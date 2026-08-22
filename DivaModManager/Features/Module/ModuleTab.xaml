@@ -83,8 +83,10 @@
             RowBackground="#202020"
             SelectionMode="Extended"
             VerticalScrollBarVisibility="Auto"
+            ScrollViewer.CanContentScroll="True"
             VirtualizingPanel.VirtualizationMode="Recycling"
-            VirtualizingStackPanel.IsVirtualizing="True">
+            VirtualizingStackPanel.IsVirtualizing="True"
+            VirtualizingPanel.ScrollUnit="Pixel">
             <DataGrid.CellStyle>
                 <Style TargetType="{x:Type DataGridCell}">
                     <Setter Property="BorderThickness" Value="1,0,1,0"/>

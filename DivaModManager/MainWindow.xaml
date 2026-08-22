@@ -848,8 +848,10 @@
                                 SelectionMode="Extended"
                                 TextSearch.TextPath="name"
                                 VerticalScrollBarVisibility="Auto"
+                                ScrollViewer.CanContentScroll="True"
                                 VirtualizingPanel.VirtualizationMode="Standard"
                                 VirtualizingStackPanel.IsVirtualizing="True"
+                                VirtualizingPanel.ScrollUnit="Pixel"
                                 dd:DragDrop.DropScrollingMode="VerticalOnly"
                                 dd:DragDrop.IsDragSource="True"
                                 dd:DragDrop.IsDropTarget="True"
@@ -966,7 +968,7 @@
                                 </DataGrid.Columns>
                             </DataGrid>
                             <GridSplitter Grid.Column="1" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Width="10" Background="Transparent"/>
-                            <Grid Grid.Column="1" Grid.ColumnSpan="2" Margin="10,0,10,0">
+                            <Grid Grid.Column="1" Grid.ColumnSpan="2" Margin="10,0,10,0" ClipToBounds="True">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="0.5*"/>
                                     <ColumnDefinition Width="0.5*"/>
@@ -976,10 +978,10 @@
                                     <RowDefinition Height="1*"/>
                                 </Grid.RowDefinitions>
                                 <Image Name="Preview" Grid.ColumnSpan="2" Grid.Row="0" Panel.ZIndex="2" Margin="3,5,5,10" />
-                                <Image Name="PreviewBG" Grid.ColumnSpan="2" Grid.Row="0" Stretch="UniformToFill" Panel.ZIndex="1" Margin="3,3,3,3" >
-                                    <Image.BitmapEffect>
-                                        <BlurBitmapEffect Radius="40"/>
-                                    </Image.BitmapEffect>
+                                <Image Name="PreviewBG" Grid.ColumnSpan="2" Grid.Row="0" Stretch="UniformToFill" Panel.ZIndex="1" Margin="3,3,3,3" ClipToBounds="True">
+                                    <Image.Effect>
+                                        <BlurEffect Radius="40" RenderingBias="Performance"/>
+                                    </Image.Effect>
                                 </Image>
                                 <Image Grid.Row="2" gif:ImageBehavior.AnimatedSource="pack://application:,,,/Assets/load.gif" Panel.ZIndex="-1" VerticalAlignment="Center" HorizontalAlignment="Center" Height="90"/>
 
@@ -987,7 +989,7 @@
                                 <Button Grid.Column="1" Grid.Row="0" Name="ModPreviewRightButton" Click="ModPreviewRightButton_Click" Panel.ZIndex="2" Opacity="0.0" BorderBrush="Transparent" FocusVisualStyle="{x:Null}"></Button>
                                 <Image Grid.Row="0" Grid.ColumnSpan="2" gif:ImageBehavior.AnimatedSource="pack://application:,,,/Assets/load.gif" VerticalAlignment="Center" HorizontalAlignment="Center" Height="90"/>
                                 <RichTextBox Name="DescriptionWindow" Grid.Row="2" Block.LineHeight="1" FontSize="15" FontFamily="{StaticResource DmmFont}" Padding="10"
-                                    Margin="3,3,3,3" Foreground="#F2F2F2" Background="#202020" BorderBrush="#424242" ClipToBounds="False" VerticalContentAlignment="Center" 
+                                    Margin="3,3,3,3" Foreground="#F2F2F2" Background="#202020" BorderBrush="#424242" ClipToBounds="True" VerticalContentAlignment="Center"
                                     VerticalAlignment="Stretch" VerticalScrollBarVisibility="Auto" IsReadOnly="True" Grid.ColumnSpan="5" IsDocumentEnabled="True"/>
                             </Grid>
                         </Grid>
@@ -1003,7 +1005,7 @@
                         </Grid>
 
                         <GridSplitter Grid.Row="3" Grid.ColumnSpan="9" HorizontalAlignment="Stretch" Height="10" Background="Transparent" />
-                        <RichTextBox FontFamily="{StaticResource DmmFont}" FontSize="14" Margin="0,3,10,10" Name="ConsoleWindow" Background="#202020" BorderBrush="#424242" ClipToBounds="False" Grid.Row="3" Grid.Column="0" 
+                        <RichTextBox FontFamily="{StaticResource DmmFont}" FontSize="14" Margin="0,3,10,10" Name="ConsoleWindow" Background="#202020" BorderBrush="#424242" ClipToBounds="True" Grid.Row="3" Grid.Column="0"
                                      VerticalScrollBarVisibility="Auto" IsReadOnly="True" Grid.ColumnSpan="8" TextChanged="ScrollToBottom" Grid.RowSpan="2">
                             <RichTextBox.Resources>
                                 <Style TargetType="{x:Type Paragraph}">
