@@ -3,7 +3,6 @@ using DivaModManager.Common.Helpers;
 using DivaModManager.Common.MessageWindow;
 using DivaModManager.Features.DML;
 using DivaModManager.Features.Module;
-using DivaModManager.Features.Song;
 using DivaModManager.Structures;
 using System;
 using System.Collections.Generic;
@@ -559,9 +558,6 @@ namespace DivaModManager.Models
             OnPropertyChanged("IsError");
             OnPropertyChanged("IsWarn");
         }
-
-        [JsonIgnore]
-        public SongData songData = new();
 
         [JsonIgnore]
         public ModuleData moduleData = new();

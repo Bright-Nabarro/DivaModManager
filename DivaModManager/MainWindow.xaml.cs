@@ -3853,8 +3853,8 @@ namespace DivaModManager
             GBModBrowserTab.IsEnabled = isDMLInstalled | isEnableTabs;
             DMAModBrowserTab.Visibility = Visibility.Visible;
             DMAModBrowserTab.IsEnabled = isDMLInstalled | isEnableTabs;
-            //SongTab.Visibility = Visibility.Visible;
-            //SongTab.IsEnabled = isDMLInstalled | isEnableTabs;
+            SongTab.Visibility = Visibility.Visible;
+            SongTab.IsEnabled = isDMLInstalled | isEnableTabs;
             ModuleTab.Visibility = Visibility.Visible;
             ModuleTab.IsEnabled = isDMLInstalled | isEnableTabs;
             OptionTab.Visibility = isWine ? Visibility.Hidden : Visibility.Visible;
@@ -4099,25 +4099,18 @@ namespace DivaModManager
 
         private async void SongTab_TabSelected(object sender, RoutedEventArgs e)
         {
-            var tabItem = sender as TabItem;
-            var msg = App.Current.Dispatcher.Invoke(() => WindowHelper.DMMWindowOpen(82));
-            if (msg == WindowHelper.WindowCloseStatus.Yes)
+            if (!ReferenceEquals(e.OriginalSource, sender)
+                || sender is not TabItem { Content: SongTab songTab })
+                return;
+
+            IsEnabledControls(false, isEnableTabs: true);
+            try
             {
-                IsEnabledControls(false, isEnableTabs: true);
-
-                var songTab = (SongTab)tabItem.Content;
-                //songTab.LoadingBar.Visibility = Visibility.Visible;
-
                 await SongLogic.InitAsync(songTab);
-
-                //songTab.LoadingBar.Visibility = Visibility.Collapsed;
-                IsEnabledControls(true);
             }
-            else
+            finally
             {
-                SongLogic.Clear((SongTab)tabItem.Content);
-                tabItem.IsSelected = false;
-                e.Handled = true;
+                IsEnabledControls(true);
             }
         }
 
@@ -4148,14 +4141,11 @@ namespace DivaModManager
         // タブを離れた時にメモリを解放する
         private void SongTab_TabUnselected(object sender, RoutedEventArgs e)
         {
-            var tabItem = sender as TabItem;
-            var songTab = (SongTab)tabItem.Content;
-            SongLogic.Clear(songTab);
-            Global.GameBase.songData.Clear();
-            foreach (var mod in Global.ModList)
-            {
-                mod.songData.Clear();
-            }
+            if (!ReferenceEquals(e.OriginalSource, sender)
+                || sender is not TabItem { Content: SongTab songTab })
+                return;
+
+            SongLogic.Deactivate(songTab);
         }
 
         // タブを離れた時にメモリを解放する

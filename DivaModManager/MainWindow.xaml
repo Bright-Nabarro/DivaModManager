@@ -1513,11 +1513,9 @@
                     </Border>
                 </Grid>
             </TabItem>
-            <!--
-            <TabItem Name="SongTab" Selector.Selected="SongTab_TabSelected" Selector.Unselected="SongTab_TabUnselected" FontSize="18" HorizontalAlignment="Center" Header="Song" Height="30" VerticalAlignment="Bottom" Visibility="Collapsed">
+            <TabItem Name="SongTab" Selector.Selected="SongTab_TabSelected" Selector.Unselected="SongTab_TabUnselected" FontSize="18" HorizontalAlignment="Center" Header="Songs" Height="30" VerticalAlignment="Bottom" Visibility="Visible">
                 <song:SongTab/>
             </TabItem>
-            -->
             <TabItem Name="ModuleTab" Selector.Selected="ModuleTab_TabSelected" Selector.Unselected="ModuleTab_TabUnselected" FontSize="18" HorizontalAlignment="Center" Header="Module" Height="30" VerticalAlignment="Bottom" Visibility="Visible">
                 <module:ModuleTab/>
             </TabItem>

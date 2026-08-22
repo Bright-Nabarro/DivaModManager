@@ -1,42 +1,25 @@
-﻿using DivaModManager.Common.Helpers;
 using System;
 using System.Collections.Generic;
-using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Controls.Primitives;
+using System.Windows.Data;
+
+#nullable enable
 
 namespace DivaModManager.Features.Song
 {
     public partial class SongTab : UserControl
     {
-        public static string[] ViewKeys = new[]
-        {
-            "another_song",
-            "arranger",
-            "chara",
-            "extra",
-            "file_name",
-            "illustrator",
-            "level",
-            "lyrics",
-            "movie_file_name",
-            "music",
-            "script_file_name",
-            "song_name",
-            "song_name_en",
-            "song_name_en2",
-            "song_name_reading",
-            "song_name_reading_en",
-            "song_name_ro",
-            "type",
-            "vocal_disp_name",
-            "vocal_disp_name_en"
-        };
-        List<SongTabView> viewSongDataListAll = new();
-        List<SongTabView> viewSongDataList = new();
+        private readonly SongCatalogService catalogService = new();
+        private CancellationTokenSource? scanCancellation;
+        private SongCatalogResult? catalog;
+        private ICollectionView? songView;
+        private IReadOnlyList<SongListItem> songItems = Array.Empty<SongListItem>();
+        private bool isScanning;
 
         public SongTab()
         {
@@ -45,239 +28,154 @@ namespace DivaModManager.Features.Song
                 return;
         }
 
-        public void View()
+        public async Task RefreshAsync(bool force = false)
         {
-            viewSongDataListAll.Clear();
-            viewSongDataListAll.AddRange(Global.GameBase.songData.songTabViewList);
-            var songTabViewListAll = Global.ModList.Select(x => x.songData.songTabViewList).ToList();
-            foreach (var songTabViewList in songTabViewListAll)
+            if ((catalog != null || isScanning) && !force)
+                return;
+
+            scanCancellation?.Cancel();
+            scanCancellation?.Dispose();
+            var currentCancellation = new CancellationTokenSource();
+            scanCancellation = currentCancellation;
+            SetScanning(true);
+
+            try
             {
-                viewSongDataListAll.AddRange(songTabViewList);
+                var result = await catalogService.LoadAsync(Global.ModsFolder, currentCancellation.Token);
+                if (currentCancellation.IsCancellationRequested)
+                    return;
+
+                ApplyCatalog(result);
             }
+            catch (OperationCanceledException)
+            {
+                // Leaving the tab or starting another refresh intentionally cancels the current scan.
+            }
+            catch (Exception exception)
+            {
+                ShowWarnings(new[] { $"Songs scan failed: {exception.Message}" });
+                StatusTextBlock.Text = "Songs scan failed.";
+            }
+            finally
+            {
+                if (ReferenceEquals(scanCancellation, currentCancellation))
+                    SetScanning(false);
+            }
+        }
 
-            // Mod
-            SearchModFilter = 2;
-            ModFilterComboBox.SelectedIndex = 2;
-            // Song
-            SearchTypeFilter = 1;
-            TypeFilterComboBox.SelectedIndex = 1;
-            // song_name
-            SearchKeyFilter = 11;
-            KeyFilterComboBox.SelectedIndex = 11;
-
-            FilterSearch(true);
+        public void Deactivate()
+        {
+            scanCancellation?.Cancel();
         }
 
         public void Clear()
         {
-            viewSongDataListAll.Clear();
-            viewSongDataList.Clear();
-            SongGrid.DataContext = null;
+            scanCancellation?.Cancel();
+            scanCancellation?.Dispose();
+            scanCancellation = null;
+            catalog = null;
+            songItems = Array.Empty<SongListItem>();
+            songView = null;
             SongGrid.ItemsSource = null;
+            ConflictOnlyCheckBox.IsChecked = false;
+            ConflictOnlyCheckBox.IsEnabled = false;
+            WarningBorder.Visibility = Visibility.Collapsed;
+            StatusTextBlock.Text = "Open Songs to scan active Mods.";
+            SetScanning(false);
         }
 
-        private async void SongGridHeader_Click(object sender, RoutedEventArgs e)
+        private void ApplyCatalog(SongCatalogResult result)
         {
-            if (sender is not DataGridColumnHeader colHeader) return;
-            string header = colHeader.Column?.Header?.ToString();
-            if (string.IsNullOrEmpty(header)) return;
+            catalog = result;
+            songItems = result.Songs
+                .Select(song => new SongListItem(song))
+                .OrderBy(song => song.PvId)
+                .ToList();
 
-            switch (header)
+            songView = CollectionViewSource.GetDefaultView(songItems);
+            songView.Filter = FilterSong;
+            using (songView.DeferRefresh())
             {
-                default:
-                    SortByField(viewSongDataList => viewSongDataList.SongID.ToString(), "");
-                    break;
+                songView.SortDescriptions.Clear();
+                songView.SortDescriptions.Add(new SortDescription(nameof(SongListItem.PvId), ListSortDirection.Ascending));
             }
+
+            SongGrid.ItemsSource = songView;
+            var conflictCount = songItems.Count(song => song.HasConflict);
+            ConflictOnlyCheckBox.IsEnabled = conflictCount > 0;
+            if (conflictCount == 0)
+                ConflictOnlyCheckBox.IsChecked = false;
+
+            ShowWarnings(result.Warnings);
+            UpdateStatus();
         }
 
-        ListSortDirection direction = ListSortDirection.Ascending;
-
-        private void SortByField(Func<SongTabView, string> selector, string fieldName)
+        private bool FilterSong(object item)
         {
-            var noValue = viewSongDataList.Where(x => string.IsNullOrEmpty(selector(x)));
-            var hasValue = viewSongDataList.Where(x => !string.IsNullOrEmpty(selector(x)));
+            if (item is not SongListItem song)
+                return false;
+            if (ConflictOnlyCheckBox.IsChecked == true && !song.HasConflict)
+                return false;
 
-            var list = new ObservableCollection<SongTabView>(
-                (direction == ListSortDirection.Descending
-                    ? hasValue.OrderByDescending(selector, new NaturalSort())
-                    : hasValue.OrderBy(selector, new NaturalSort()))
-                .Concat(noValue)
-            );
-
-            direction = direction == ListSortDirection.Descending ? ListSortDirection.Ascending : ListSortDirection.Descending;
+            return song.Matches(SearchTextBox.Text);
         }
 
-        #region ModFilterComboBox
-
-        public int SearchModFilter;
-
-        private void ModFilterComboBox_DropDownClosed(object sender, EventArgs e)
+        private void UpdateStatus()
         {
-            if (viewSongDataListAll.Count != 0 && SearchModFilter != ModFilterComboBox.SelectedIndex)
-            {
-                SearchModFilter = ModFilterComboBox.SelectedIndex;
-                FilterSearch();
-                Util.DataGrid_ScrollToTop(SongGrid);
-            }
+            if (catalog == null || songView == null)
+                return;
+
+            var visibleCount = songView.Cast<object>().Count();
+            var conflictCount = songItems.Count(song => song.HasConflict);
+            StatusTextBlock.Text = $"{visibleCount:N0} / {songItems.Count:N0} songs  ·  "
+                + $"{catalog.ActiveMods.Count:N0} active Mods  ·  "
+                + $"{catalog.FilteredMetadataContributionCount:N0} metadata/patch records filtered  ·  "
+                + $"{conflictCount:N0} conflicts";
         }
 
-        #endregion
-
-        #region TypeFilterComboBox
-
-        public int SearchTypeFilter;
-        private void TypeFilterComboBox_DropDownClosed(object sender, EventArgs e)
+        private void ShowWarnings(IReadOnlyList<string> warnings)
         {
-            if (viewSongDataListAll.Count != 0 && SearchTypeFilter != TypeFilterComboBox.SelectedIndex)
+            if (warnings.Count == 0)
             {
-                SearchTypeFilter = TypeFilterComboBox.SelectedIndex;
-                FilterSearch();
-                Util.DataGrid_ScrollToTop(SongGrid);
+                WarningBorder.Visibility = Visibility.Collapsed;
+                WarningTextBlock.Text = string.Empty;
+                return;
             }
+
+            var remaining = warnings.Count - 1;
+            WarningTextBlock.Text = remaining > 0
+                ? $"{warnings[0]}  (+{remaining} more scan warnings)"
+                : warnings[0];
+            WarningBorder.Visibility = Visibility.Visible;
         }
 
-        #endregion
-
-        #region KeyFilterComboBox
-
-        public int SearchKeyFilter;
-        private void KeyFilterComboBox_DropDownClosed(object sender, EventArgs e)
+        private void SetScanning(bool scanning)
         {
-            if (viewSongDataListAll.Count != 0 && SearchKeyFilter != KeyFilterComboBox.SelectedIndex)
-            {
-                SearchKeyFilter = KeyFilterComboBox.SelectedIndex;
-                FilterSearch();
-                Util.DataGrid_ScrollToTop(SongGrid);
-            }
+            isScanning = scanning;
+            LoadingTextBlock.Visibility = scanning ? Visibility.Visible : Visibility.Collapsed;
+            RefreshButton.IsEnabled = !scanning;
+            SearchTextBox.IsEnabled = !scanning;
+            ConflictOnlyCheckBox.IsEnabled = !scanning && songItems.Any(song => song.HasConflict);
+            SongGrid.IsEnabled = !scanning;
+            if (scanning)
+                StatusTextBlock.Text = "Reading effective DML configuration and song resources...";
         }
 
-        #endregion
-
-        #region ConflictFilterComboBox
-
-        public int SearchConflictFilter;
-        private void ConflictFilterComboBox_DropDownClosed(object sender, EventArgs e)
+        private async void RefreshButton_Click(object sender, RoutedEventArgs e)
         {
-            if (viewSongDataListAll.Count != 0 && SearchConflictFilter != ConflictFilterComboBox.SelectedIndex)
-            {
-                SearchConflictFilter = ConflictFilterComboBox.SelectedIndex;
-                FilterSearch();
-                Util.DataGrid_ScrollToTop(SongGrid);
-            }
+            await RefreshAsync(force: true);
         }
 
-        #endregion
-
-        private void FilterSearch(bool viewInit = false)
+        private void SearchTextBox_TextChanged(object sender, TextChangedEventArgs e)
         {
-            viewSongDataList = viewSongDataListAll;
-            if (SearchModFilter != 0)
-            {
-                viewSongDataList = viewSongDataList.Where(x => x.GameValue == SearchModFilter).ToList();
-            }
-            if (SearchTypeFilter != 0)
-            {
-                viewSongDataList = viewSongDataList.Where(x => x.TypeValue == SearchTypeFilter).ToList();
-            }
-            if (SearchKeyFilter != 0)
-            {
-                this.viewSongDataList = viewSongDataList.Where(x => x.KeyValue == SearchKeyFilter).ToList();
-            }
-            if (SearchConflictFilter != 0)
-            {
-                var conflictIds = viewSongDataList
-                    .Where(v => v.SongID.HasValue)
-                    .GroupBy(v => v.SongID.Value)
-                    .Where(g => g.Count() > 1)
-                    .Select(g => g.Key)
-                    .ToList();
-                viewSongDataList = viewSongDataList
-                    .Where(v => v.SongID.HasValue && conflictIds.Contains(v.SongID.Value))
-                    .ToList();
-            }
-            SongGrid.ItemsSource = viewSongDataList;
-
-            if (viewInit)
-            {
-                var InstallMsg = App.Current.Dispatcher.BeginInvoke(() => WindowHelper.DMMWindowOpen(27));
-            }
-        }
-    }
-
-    public partial class SongTabView
-    {
-        public bool ViewFlg { get; set; } = false;
-        public string ModName { get; set; }
-        //public string SongFilePath { get; set; }
-        public int Line { get; set; }
-        public string ModPath { get; set; }
-        public int? SongID { get; set; } = null;
-        public string Key { get; set; }
-        public string Value { get; set; }
-        // 0 : ALL
-        // 1 : BASE
-        // 2 : other(Mod)
-        public int GameValue { get; set; }
-        // 0 : ALL
-        // 1 : Song
-        // 2 : other(another_song)
-        public int TypeValue { get; set; }
-        // 0 : ALL
-        public int KeyValue { get; set; }
-
-        public SongTabView()
-        {
+            songView?.Refresh();
+            UpdateStatus();
         }
 
-        public void Set(string[] viewKeys, string modName, string songFilePath, int line, string modPath, List<string> keyList, string value)
+        private void FilterCheckBox_Changed(object sender, RoutedEventArgs e)
         {
-            ModName = modName;
-            //SongFilePath = songFilePath;
-            Line = line;
-            ModPath = modPath;
-            if (keyList.Count >= 2)
-            {
-                var success = int.TryParse(keyList[0].Replace("pv_", ""), out int songID);
-                if (success)
-                {
-                    SongID = songID;
-                }
-            }
-            Key = string.Join(".", keyList);
-            Value = value;
-            foreach (string ViewKey in SongTab.ViewKeys)
-            {
-                if (Key.EndsWith(ViewKey))
-                {
-                    ViewFlg = true;
-                }
-            }
-
-            GameValue = ModName == SongData.BASE_FOLDER_NAME ? 1 : 2;
-            TypeValue = keyList.Count >= 2 && keyList[1] == "another_song" ? 2 : 1;
-            KeyValue = keyList[keyList.Count - 1] switch
-            {
-                "another_song" => 1,
-                "arranger" => 2,
-                "chara" => 3,
-                "extra" => 4,
-                "illustrator" => 5,
-                "level" => 6,
-                "lyrics" => 7,
-                "movie_file_name" => 8,
-                "music" => 9,
-                "script_file_name" => 10,
-                "song_name" => 11,
-                "song_name_en" => 12,
-                "song_name_en2" => 13,
-                "song_name_reading" => 14,
-                "song_name_reading_en" => 15,
-                "song_name_ro" => 16,
-                "type" => 17,
-                "vocal_disp_name" => 18,
-                "vocal_disp_name_en" => 19,
-                _ => 0,
-            };
+            songView?.Refresh();
+            UpdateStatus();
         }
     }
 }
