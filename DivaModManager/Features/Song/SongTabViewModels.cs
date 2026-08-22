@@ -113,4 +113,90 @@ namespace DivaModManager.Features.Song
         public int VideoCount => Contribution.Resources.Count(resource => resource.Exists && resource.Key == "movie_file_name");
         public string ResourceSummary => $"Audio: {AudioCount}   DSC: {ChartCount}   Video: {VideoCount}";
     }
+
+    public sealed class SongPreviewAudioTrack
+    {
+        public string DisplayName { get; init; } = string.Empty;
+        public string FilePath { get; init; } = string.Empty;
+        public string RelativePath { get; init; } = string.Empty;
+    }
+
+    public sealed class SongPreviewModel
+    {
+        public SongPreviewModel(SongContribution contribution)
+        {
+            Contribution = contribution;
+            AudioTracks = BuildAudioTracks(contribution);
+        }
+
+        public SongContribution Contribution { get; }
+        public uint PvId => Contribution.PvId;
+        public string Title => Display(Contribution.Title, $"PV {PvId}");
+        public string EnglishTitle => Display(Contribution.EnglishTitle);
+        public string Reading => Display(Contribution.Reading);
+        public string ModName => Contribution.ModName;
+        public string DatabasePath => Contribution.DatabaseRelativePath;
+        public string Music => Display(First(Contribution, "songinfo.music", "songinfo_en.music"));
+        public string Lyrics => Display(First(Contribution, "songinfo.lyrics", "songinfo_en.lyrics"));
+        public string Arranger => Display(First(Contribution, "songinfo.arranger", "songinfo_en.arranger"));
+        public string Manipulator => Display(First(Contribution, "songinfo.manipulator", "songinfo_en.manipulator"));
+        public string Performers => Display(Contribution.Performers);
+        public string VocalVersions => Display(string.Join(", ", Contribution.Variants
+            .Select(variant => !string.IsNullOrWhiteSpace(variant.VocalDisplayName)
+                ? variant.VocalDisplayName
+                : variant.Name)
+            .Where(value => !string.IsNullOrWhiteSpace(value))
+            .Distinct(StringComparer.OrdinalIgnoreCase)));
+        public IReadOnlyList<SongPreviewAudioTrack> AudioTracks { get; }
+        public bool HasAudio => AudioTracks.Count > 0;
+
+        private static IReadOnlyList<SongPreviewAudioTrack> BuildAudioTracks(SongContribution contribution)
+        {
+            var tracks = new List<SongPreviewAudioTrack>();
+            var mainAudio = contribution.Resources
+                .FirstOrDefault(resource => resource.Key == "song_file_name" && resource.Exists);
+            if (mainAudio != null)
+            {
+                tracks.Add(new SongPreviewAudioTrack
+                {
+                    DisplayName = "Main audio",
+                    FilePath = mainAudio.FullPath,
+                    RelativePath = mainAudio.RelativePath,
+                });
+            }
+
+            foreach (var variant in contribution.Variants.Where(variant => variant.IsAudioAvailable))
+            {
+                var displayName = !string.IsNullOrWhiteSpace(variant.VocalDisplayName)
+                    ? variant.VocalDisplayName
+                    : !string.IsNullOrWhiteSpace(variant.Name)
+                        ? variant.Name
+                        : $"Alternate {variant.Index + 1}";
+                tracks.Add(new SongPreviewAudioTrack
+                {
+                    DisplayName = displayName,
+                    FilePath = variant.ResolvedAudioPath,
+                    RelativePath = variant.AudioPath,
+                });
+            }
+
+            return tracks
+                .GroupBy(track => track.FilePath, StringComparer.OrdinalIgnoreCase)
+                .Select(group => group.First())
+                .ToList();
+        }
+
+        private static string First(SongContribution contribution, params string[] keys)
+        {
+            return keys
+                .Select(contribution.GetField)
+                .FirstOrDefault(value => !string.IsNullOrWhiteSpace(value))
+                ?? string.Empty;
+        }
+
+        private static string Display(string value, string fallback = "—")
+        {
+            return string.IsNullOrWhiteSpace(value) ? fallback : value;
+        }
+    }
 }

@@ -66,6 +66,16 @@ Please refrain from contacting SEGA Corporation with any inquiries.
     License(MIT License) : https://licenses.nuget.org/MIT
     License(Local File)  : MIT License.txt
 
+・NAudio (2.3.0)
+    HomePage : https://github.com/naudio/NAudio
+    License(MIT License) : https://licenses.nuget.org/MIT
+    License(Local File)  : MIT License.txt
+
+・NAudio.Vorbis (1.5.0) / NVorbis (0.10.5)
+    HomePage : https://github.com/naudio/Vorbis
+    License(MIT License) : https://licenses.nuget.org/MIT
+    License(Local File)  : MIT License.txt
+
 ・SharpCompress (0.49.1)
     HomePage : https://github.com/adamhathcock/sharpcompress
     License(MIT License) : https://licenses.nuget.org/MIT

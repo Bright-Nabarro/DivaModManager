@@ -1,4 +1,5 @@
 using DivaModManager.Common.Helpers;
+using NAudio.Wave;
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
@@ -10,6 +11,8 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Data;
+using System.Windows.Input;
+using System.Windows.Threading;
 
 #nullable enable
 
@@ -18,18 +21,26 @@ namespace DivaModManager.Features.Song
     public partial class SongTab : UserControl
     {
         private readonly SongCatalogService catalogService = new();
+        private readonly SongPreviewPlayer previewPlayer = new();
+        private readonly DispatcherTimer playbackTimer = new() { Interval = TimeSpan.FromMilliseconds(250) };
         private CancellationTokenSource? scanCancellation;
         private SongCatalogResult? catalog;
         private ICollectionView? songView;
         private IReadOnlyList<SongListItem> songItems = Array.Empty<SongListItem>();
         private bool isScanning;
         private bool isEditing;
+        private bool isSeeking;
 
         public SongTab()
         {
             InitializeComponent();
             if (DesignerProperties.GetIsInDesignMode(this))
                 return;
+
+            previewPlayer.PlaybackStateChanged += PreviewPlayer_PlaybackStateChanged;
+            previewPlayer.PlaybackFailed += PreviewPlayer_PlaybackFailed;
+            playbackTimer.Tick += PlaybackTimer_Tick;
+            playbackTimer.Start();
         }
 
         public async Task RefreshAsync(bool force = false)
@@ -70,6 +81,7 @@ namespace DivaModManager.Features.Song
         public void Deactivate()
         {
             scanCancellation?.Cancel();
+            previewPlayer.Stop();
         }
 
         public void Clear()
@@ -85,11 +97,13 @@ namespace DivaModManager.Features.Song
             ConflictOnlyCheckBox.IsEnabled = false;
             WarningBorder.Visibility = Visibility.Collapsed;
             StatusTextBlock.Text = "Open Songs to scan active Mods.";
+            ClearPreview();
             SetScanning(false);
         }
 
         private void ApplyCatalog(SongCatalogResult result)
         {
+            ClearPreview();
             catalog = result;
             songItems = result.Songs
                 .Select(song => new SongListItem(song))
@@ -416,6 +430,8 @@ namespace DivaModManager.Features.Song
         private void SongGrid_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
             UpdateInteractionState();
+            if (SongGrid.SelectedItem is SongListItem song && song.Song.EffectiveContribution != null)
+                ShowPreview(song.Song.EffectiveContribution);
         }
 
         private SongContribution? GetSelectedContribution()
@@ -438,6 +454,151 @@ namespace DivaModManager.Features.Song
         private bool HasManagerDisabledSongs()
         {
             return GetManagerDisabledContributions().Any();
+        }
+
+        private void PreviewSourceButton_Click(object sender, RoutedEventArgs e)
+        {
+            if (sender is Button { DataContext: SongSourceListItem source })
+            {
+                ShowPreview(source.Contribution);
+                e.Handled = true;
+            }
+        }
+
+        private void ShowPreview(SongContribution contribution)
+        {
+            previewPlayer.Stop();
+            PreviewBorder.DataContext = new SongPreviewModel(contribution);
+            PreviewPlaceholderTextBlock.Visibility = Visibility.Collapsed;
+            PreviewScrollViewer.Visibility = Visibility.Visible;
+            AudioTrackComboBox.SelectedIndex = AudioTrackComboBox.Items.Count > 0 ? 0 : -1;
+            UpdateSelectedAudioTrack();
+            UpdatePlaybackUi();
+        }
+
+        private void ClearPreview()
+        {
+            previewPlayer.Stop();
+            PreviewBorder.DataContext = null;
+            PreviewPlaceholderTextBlock.Visibility = Visibility.Visible;
+            PreviewScrollViewer.Visibility = Visibility.Collapsed;
+            AudioPathTextBlock.Text = string.Empty;
+            PlaybackPositionSlider.Maximum = 0;
+            PlaybackPositionSlider.Value = 0;
+            PlaybackTimeTextBlock.Text = "00:00 / 00:00";
+            PlayPauseButton.IsEnabled = false;
+            StopPlaybackButton.IsEnabled = false;
+        }
+
+        private void AudioTrackComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            var selectedTrack = GetSelectedAudioTrack();
+            if (selectedTrack == null
+                || !previewPlayer.CurrentFilePath.Equals(selectedTrack.FilePath, StringComparison.OrdinalIgnoreCase))
+                previewPlayer.Stop();
+
+            UpdateSelectedAudioTrack();
+            UpdatePlaybackUi();
+        }
+
+        private void UpdateSelectedAudioTrack()
+        {
+            var selectedTrack = GetSelectedAudioTrack();
+            AudioPathTextBlock.Text = selectedTrack?.RelativePath ?? "No unpacking-free audio file is available for this source.";
+            PlayPauseButton.IsEnabled = selectedTrack != null;
+        }
+
+        private SongPreviewAudioTrack? GetSelectedAudioTrack()
+        {
+            return AudioTrackComboBox.SelectedItem as SongPreviewAudioTrack;
+        }
+
+        private void PlayPauseButton_Click(object sender, RoutedEventArgs e)
+        {
+            var selectedTrack = GetSelectedAudioTrack();
+            if (selectedTrack == null)
+                return;
+
+            try
+            {
+                previewPlayer.Toggle(selectedTrack.FilePath);
+                UpdatePlaybackUi();
+            }
+            catch (Exception exception)
+            {
+                MessageBox.Show(
+                    Window.GetWindow(this),
+                    exception.Message,
+                    "Audio Preview Failed",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Error);
+            }
+        }
+
+        private void StopPlaybackButton_Click(object sender, RoutedEventArgs e)
+        {
+            previewPlayer.Stop();
+            UpdatePlaybackUi();
+        }
+
+        private void PlaybackPositionSlider_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+        {
+            isSeeking = true;
+        }
+
+        private void PlaybackPositionSlider_PreviewMouseLeftButtonUp(object sender, MouseButtonEventArgs e)
+        {
+            if (!isSeeking)
+                return;
+
+            isSeeking = false;
+            previewPlayer.Seek(TimeSpan.FromSeconds(PlaybackPositionSlider.Value));
+            UpdatePlaybackUi();
+        }
+
+        private void PlaybackVolumeSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+        {
+            previewPlayer.Volume = (float)(e.NewValue / 100d);
+        }
+
+        private void PlaybackTimer_Tick(object? sender, EventArgs e)
+        {
+            UpdatePlaybackUi();
+        }
+
+        private void PreviewPlayer_PlaybackStateChanged(object? sender, EventArgs e)
+        {
+            _ = Dispatcher.BeginInvoke(UpdatePlaybackUi);
+        }
+
+        private void PreviewPlayer_PlaybackFailed(object? sender, Exception exception)
+        {
+            _ = Dispatcher.BeginInvoke(() => MessageBox.Show(
+                Window.GetWindow(this),
+                exception.Message,
+                "Audio Preview Failed",
+                MessageBoxButton.OK,
+                MessageBoxImage.Error));
+        }
+
+        private void UpdatePlaybackUi()
+        {
+            var currentTime = previewPlayer.CurrentTime;
+            var totalTime = previewPlayer.TotalTime;
+            PlaybackPositionSlider.Maximum = Math.Max(0, totalTime.TotalSeconds);
+            if (!isSeeking)
+                PlaybackPositionSlider.Value = Math.Clamp(currentTime.TotalSeconds, 0, PlaybackPositionSlider.Maximum);
+
+            PlaybackTimeTextBlock.Text = $"{FormatTime(currentTime)} / {FormatTime(totalTime)}";
+            PlayPauseButton.Content = previewPlayer.PlaybackState == PlaybackState.Playing ? "Pause" : "Play";
+            StopPlaybackButton.IsEnabled = !string.IsNullOrWhiteSpace(previewPlayer.CurrentFilePath);
+        }
+
+        private static string FormatTime(TimeSpan value)
+        {
+            return value.TotalHours >= 1
+                ? $"{(int)value.TotalHours:00}:{value.Minutes:00}:{value.Seconds:00}"
+                : $"{value.Minutes:00}:{value.Seconds:00}";
         }
     }
 }
