@@ -17,7 +17,9 @@
 
         <Grid Grid.Row="0" Margin="10,8,10,6">
             <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="320"/>
+                <ColumnDefinition Width="285"/>
+                <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition Width="Auto"/>
                 <ColumnDefinition Width="Auto"/>
                 <ColumnDefinition Width="Auto"/>
                 <ColumnDefinition Width="*"/>
@@ -66,7 +68,7 @@
 
             <TextBlock
                 x:Name="StatusTextBlock"
-                Grid.Column="3"
+                Grid.Column="5"
                 Margin="14,0"
                 VerticalAlignment="Center"
                 FontFamily="{StaticResource DmmFont}"
@@ -75,9 +77,49 @@
                 Text="Open Songs to scan active Mods."
                 TextTrimming="CharacterEllipsis"/>
 
+            <Button
+                x:Name="RestoreDatabaseButton"
+                Grid.Column="3"
+                Width="115"
+                Height="34"
+                Margin="4,0"
+                Click="RestoreMenuButton_Click"
+                Background="#202020"
+                BorderBrush="#424242"
+                Content="Restore..."
+                FontFamily="{StaticResource DmmFont}"
+                FontSize="14"
+                Foreground="#f2f2f2"
+                IsEnabled="False"
+                ToolTip="Restore a selected database snapshot or re-enable Manager-disabled songs.">
+                <Button.ContextMenu>
+                    <ContextMenu>
+                        <MenuItem Header="Restore selected DB backup" Click="RestoreDatabaseMenuItem_Click"/>
+                        <Separator/>
+                        <MenuItem Header="Re-enable songs in selected Mod" Click="RestoreModSongsMenuItem_Click"/>
+                        <MenuItem Header="Re-enable all Manager-disabled songs" Click="RestoreAllSongsMenuItem_Click"/>
+                    </ContextMenu>
+                </Button.ContextMenu>
+            </Button>
+
+            <Button
+                x:Name="OpenBackupsButton"
+                Grid.Column="4"
+                Width="105"
+                Height="34"
+                Margin="4,0"
+                Click="OpenBackupsButton_Click"
+                Background="#202020"
+                BorderBrush="#424242"
+                Content="Backups"
+                FontFamily="{StaticResource DmmFont}"
+                FontSize="14"
+                Foreground="#f2f2f2"
+                ToolTip="Open config/SongBackups."/>
+
             <TextBlock
                 x:Name="LoadingTextBlock"
-                Grid.Column="4"
+                Grid.Column="6"
                 VerticalAlignment="Center"
                 FontFamily="{StaticResource DmmFont}"
                 FontSize="15"
@@ -126,6 +168,7 @@
             RowBackground="#202020"
             RowDetailsVisibilityMode="VisibleWhenSelected"
             SelectionMode="Single"
+            SelectionChanged="SongGrid_SelectionChanged"
             VerticalScrollBarVisibility="Auto"
             VirtualizingPanel.IsVirtualizing="True"
             VirtualizingPanel.VirtualizationMode="Recycling">
@@ -166,6 +209,19 @@
                 </Style>
             </DataGrid.RowStyle>
             <DataGrid.Columns>
+                <DataGridTemplateColumn Width="74" CanUserSort="False" Header="Enabled">
+                    <DataGridTemplateColumn.CellTemplate>
+                        <DataTemplate>
+                            <CheckBox
+                                HorizontalAlignment="Center"
+                                VerticalAlignment="Center"
+                                Click="SongEnabledCheckBox_Click"
+                                IsChecked="{Binding IsEnabled, Mode=OneWay}"
+                                IsEnabled="{Binding CanToggleDirectly}"
+                                ToolTip="{Binding ToggleToolTip}"/>
+                        </DataTemplate>
+                    </DataGridTemplateColumn.CellTemplate>
+                </DataGridTemplateColumn>
                 <DataGridTextColumn
                     Width="82"
                     Binding="{Binding PvId}"
@@ -236,6 +292,7 @@
                                     <DataTemplate>
                                         <Grid Margin="0,2">
                                             <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="62"/>
                                                 <ColumnDefinition Width="82"/>
                                                 <ColumnDefinition Width="220"/>
                                                 <ColumnDefinition Width="65"/>
@@ -243,12 +300,20 @@
                                                 <ColumnDefinition Width="230"/>
                                                 <ColumnDefinition Width="2*"/>
                                             </Grid.ColumnDefinitions>
-                                            <TextBlock Grid.Column="0" Foreground="#62d7ca" Text="{Binding Status}"/>
-                                            <TextBlock Grid.Column="1" Margin="6,0" Foreground="#f2f2f2" Text="{Binding ModName}" TextTrimming="CharacterEllipsis"/>
-                                            <TextBlock Grid.Column="2" Margin="6,0" Foreground="#bdbdbd" Text="{Binding Priority, StringFormat=P{0}}"/>
-                                            <TextBlock Grid.Column="3" Margin="6,0" Foreground="#f2f2f2" Text="{Binding Title}" TextTrimming="CharacterEllipsis"/>
-                                            <TextBlock Grid.Column="4" Margin="6,0" Foreground="#bdbdbd" Text="{Binding ResourceSummary}"/>
-                                            <TextBlock Grid.Column="5" Margin="6,0" Foreground="#909090" Text="{Binding DatabaseRelativePath}" TextTrimming="CharacterEllipsis"/>
+                                            <CheckBox
+                                                Grid.Column="0"
+                                                HorizontalAlignment="Center"
+                                                VerticalAlignment="Center"
+                                                Click="SongEnabledCheckBox_Click"
+                                                IsChecked="{Binding IsEnabled, Mode=OneWay}"
+                                                IsEnabled="{Binding CanEdit}"
+                                                ToolTip="{Binding EditToolTip}"/>
+                                            <TextBlock Grid.Column="1" Foreground="#62d7ca" Text="{Binding Status}"/>
+                                            <TextBlock Grid.Column="2" Margin="6,0" Foreground="#f2f2f2" Text="{Binding ModName}" TextTrimming="CharacterEllipsis"/>
+                                            <TextBlock Grid.Column="3" Margin="6,0" Foreground="#bdbdbd" Text="{Binding Priority, StringFormat=P{0}}"/>
+                                            <TextBlock Grid.Column="4" Margin="6,0" Foreground="#f2f2f2" Text="{Binding Title}" TextTrimming="CharacterEllipsis"/>
+                                            <TextBlock Grid.Column="5" Margin="6,0" Foreground="#bdbdbd" Text="{Binding ResourceSummary}"/>
+                                            <TextBlock Grid.Column="6" Margin="6,0" Foreground="#909090" Text="{Binding DatabaseRelativePath}" TextTrimming="CharacterEllipsis"/>
                                         </Grid>
                                     </DataTemplate>
                                 </ItemsControl.ItemTemplate>

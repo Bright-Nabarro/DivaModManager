@@ -31,11 +31,20 @@ namespace DivaModManager.Features.Song
         public bool HasConflict => Conflict.HasConflict;
         public string ConflictLabel => HasConflict ? "PV ID CONFLICT" : string.Empty;
         public int ActiveSourceCount => Conflict.ActiveModNames.Count;
-        public string ModSources => string.Join(", ", Conflict.ActiveModNames);
+        public string ModSources => string.Join(", ", Song.Contributions
+            .OrderBy(contribution => contribution.Priority)
+            .Select(contribution => contribution.ModName)
+            .Distinct(StringComparer.OrdinalIgnoreCase));
         public string EffectiveModName => Song.EffectiveContribution?.ModName ?? string.Empty;
         public int EffectivePriority => (Song.EffectiveContribution?.Priority ?? -1) + 1;
         public bool HasAudio => Song.EffectiveContribution?.Resources.Any(IsExistingAudio) == true;
         public int ChartCount => Song.EffectiveContribution?.Resources.Count(IsExistingChart) ?? 0;
+        public SongSourceListItem? DirectSource => Sources.Count == 1 ? Sources[0] : null;
+        public bool IsEnabled => DirectSource?.IsEnabled == true;
+        public bool CanToggleDirectly => DirectSource?.CanEdit == true;
+        public string ToggleToolTip => Sources.Count > 1
+            ? "Select the row and use the per-source checkboxes below."
+            : DirectSource?.EditToolTip ?? string.Empty;
 
         public bool Matches(string query)
         {
@@ -87,6 +96,13 @@ namespace DivaModManager.Features.Song
             _ => "pv_db",
         };
         public bool IsEffective { get; }
+        public bool IsEnabled => !Contribution.IsDisabled;
+        public bool CanEdit => Contribution.IsEditable && !Contribution.IsPartiallyDisabled;
+        public string EditToolTip => !Contribution.IsEditable
+            ? "This source is read-only because it is not stored in mod_pv_db.txt."
+            : Contribution.IsPartiallyDisabled
+                ? "This source is only partially marked. Restore its database backup before editing it again."
+                : IsEnabled ? "Disable this song source." : "Restore this song source.";
         public string Status => Contribution.IsPartiallyDisabled
             ? "Partial"
             : Contribution.IsDisabled

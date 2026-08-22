@@ -1,11 +1,14 @@
+using DivaModManager.Common.Helpers;
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
+using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Data;
 
 #nullable enable
@@ -20,6 +23,7 @@ namespace DivaModManager.Features.Song
         private ICollectionView? songView;
         private IReadOnlyList<SongListItem> songItems = Array.Empty<SongListItem>();
         private bool isScanning;
+        private bool isEditing;
 
         public SongTab()
         {
@@ -152,13 +156,31 @@ namespace DivaModManager.Features.Song
         private void SetScanning(bool scanning)
         {
             isScanning = scanning;
-            LoadingTextBlock.Visibility = scanning ? Visibility.Visible : Visibility.Collapsed;
-            RefreshButton.IsEnabled = !scanning;
-            SearchTextBox.IsEnabled = !scanning;
-            ConflictOnlyCheckBox.IsEnabled = !scanning && songItems.Any(song => song.HasConflict);
-            SongGrid.IsEnabled = !scanning;
             if (scanning)
                 StatusTextBlock.Text = "Reading effective DML configuration and song resources...";
+            UpdateInteractionState();
+        }
+
+        private void SetEditing(bool editing, string message = "")
+        {
+            isEditing = editing;
+            if (editing && !string.IsNullOrWhiteSpace(message))
+                StatusTextBlock.Text = message;
+            UpdateInteractionState();
+        }
+
+        private void UpdateInteractionState()
+        {
+            var busy = isScanning || isEditing;
+            LoadingTextBlock.Visibility = busy ? Visibility.Visible : Visibility.Collapsed;
+            LoadingTextBlock.Text = isEditing ? "Updating..." : "Scanning...";
+            RefreshButton.IsEnabled = !busy;
+            SearchTextBox.IsEnabled = !busy;
+            ConflictOnlyCheckBox.IsEnabled = !busy && songItems.Any(song => song.HasConflict);
+            RestoreDatabaseButton.IsEnabled = !busy
+                && (GetSelectedContribution()?.IsEditable == true || HasManagerDisabledSongs());
+            OpenBackupsButton.IsEnabled = !busy;
+            SongGrid.IsEnabled = !busy;
         }
 
         private async void RefreshButton_Click(object sender, RoutedEventArgs e)
@@ -176,6 +198,246 @@ namespace DivaModManager.Features.Song
         {
             songView?.Refresh();
             UpdateStatus();
+        }
+
+        private async void SongEnabledCheckBox_Click(object sender, RoutedEventArgs e)
+        {
+            if (sender is not CheckBox checkBox || isScanning || isEditing)
+                return;
+
+            var source = checkBox.DataContext switch
+            {
+                SongSourceListItem sourceItem => sourceItem,
+                SongListItem songItem => songItem.DirectSource,
+                _ => null,
+            };
+            if (source?.CanEdit != true)
+                return;
+
+            var enable = checkBox.IsChecked == true;
+            checkBox.IsChecked = !enable;
+            e.Handled = true;
+
+            if (!enable)
+            {
+                var confirm = MessageBox.Show(
+                    Window.GetWindow(this),
+                    $"Disable PV {source.Contribution.PvId} from '{source.ModName}'?\n\n"
+                    + "DivaModManager will back up mod_pv_db.txt first. Audio, video, and DSC files will not be deleted.",
+                    "Disable Song Source",
+                    MessageBoxButton.OKCancel,
+                    MessageBoxImage.Warning);
+                if (confirm != MessageBoxResult.OK)
+                    return;
+            }
+
+            SetEditing(true, $"{(enable ? "Restoring" : "Disabling")} PV {source.Contribution.PvId} from {source.ModName}...");
+            try
+            {
+                await Task.Run(() => new SongEditService().SetContributionEnabled(source.Contribution, enable));
+                SetEditing(false);
+                catalog = null;
+                await RefreshAsync(force: true);
+            }
+            catch (Exception exception)
+            {
+                SetEditing(false);
+                MessageBox.Show(
+                    Window.GetWindow(this),
+                    exception.Message,
+                    "Song Update Failed",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Error);
+                UpdateStatus();
+            }
+        }
+
+        private void RestoreMenuButton_Click(object sender, RoutedEventArgs e)
+        {
+            if (sender is not Button { ContextMenu: { } menu } button)
+                return;
+
+            menu.PlacementTarget = button;
+            menu.Placement = PlacementMode.Bottom;
+            menu.IsOpen = true;
+        }
+
+        private async void RestoreDatabaseMenuItem_Click(object sender, RoutedEventArgs e)
+        {
+            var contribution = GetSelectedContribution();
+            if (isScanning || isEditing)
+                return;
+            if (contribution?.IsEditable != true)
+            {
+                MessageBox.Show(
+                    Window.GetWindow(this),
+                    "Select an editable song source before restoring its database backup.",
+                    "Restore Song Database",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Information);
+                return;
+            }
+
+            var confirm = MessageBox.Show(
+                Window.GetWindow(this),
+                $"Restore the latest compatible DivaModManager backup of:\n{contribution.DatabaseRelativePath}\n\n"
+                + "This restores the whole database snapshot and can affect more than PV "
+                + $"{contribution.PvId}. The current file will be backed up first.",
+                "Restore Song Database",
+                MessageBoxButton.OKCancel,
+                MessageBoxImage.Warning);
+            if (confirm != MessageBoxResult.OK)
+                return;
+
+            SetEditing(true, $"Restoring the database used by {contribution.ModName}...");
+            try
+            {
+                await Task.Run(() => new SongEditService().RestoreLatestDatabaseBackup(contribution));
+                SetEditing(false);
+                catalog = null;
+                await RefreshAsync(force: true);
+            }
+            catch (Exception exception)
+            {
+                SetEditing(false);
+                MessageBox.Show(
+                    Window.GetWindow(this),
+                    exception.Message,
+                    "Database Restore Failed",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Error);
+                UpdateStatus();
+            }
+        }
+
+        private async void RestoreModSongsMenuItem_Click(object sender, RoutedEventArgs e)
+        {
+            var contribution = GetSelectedContribution();
+            if (isScanning || isEditing)
+                return;
+            if (contribution == null)
+            {
+                MessageBox.Show(
+                    Window.GetWindow(this),
+                    "Select a song from the Mod whose Manager-disabled songs you want to re-enable.",
+                    "Restore Mod Songs",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Information);
+                return;
+            }
+
+            var targets = GetManagerDisabledContributions()
+                .Where(item => item.ModName.Equals(contribution.ModName, StringComparison.OrdinalIgnoreCase))
+                .ToList();
+            await RestoreManagerDisabledSongsAsync(
+                targets,
+                "RestoreModSongs",
+                $"Re-enable {targets.Count} Manager-disabled song source(s) in '{contribution.ModName}'?");
+        }
+
+        private async void RestoreAllSongsMenuItem_Click(object sender, RoutedEventArgs e)
+        {
+            if (isScanning || isEditing)
+                return;
+
+            var targets = GetManagerDisabledContributions().ToList();
+            await RestoreManagerDisabledSongsAsync(
+                targets,
+                "RestoreAllSongs",
+                $"Re-enable all {targets.Count} Manager-disabled editable song source(s)?\n\n"
+                + "Every database will be backed up independently before it is changed.");
+        }
+
+        private async Task RestoreManagerDisabledSongsAsync(
+            IReadOnlyList<SongContribution> targets,
+            string operation,
+            string confirmationMessage)
+        {
+            if (targets.Count == 0)
+            {
+                MessageBox.Show(
+                    Window.GetWindow(this),
+                    "No Manager-disabled editable song sources were found in this scope.",
+                    "Restore Songs",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Information);
+                return;
+            }
+
+            var confirm = MessageBox.Show(
+                Window.GetWindow(this),
+                confirmationMessage,
+                "Restore Songs",
+                MessageBoxButton.OKCancel,
+                MessageBoxImage.Warning);
+            if (confirm != MessageBoxResult.OK)
+                return;
+
+            SetEditing(true, "Restoring Manager-disabled song sources...");
+            try
+            {
+                await Task.Run(() => new SongEditService().RestoreManagerDisabledSongs(targets, operation));
+                SetEditing(false);
+                catalog = null;
+                await RefreshAsync(force: true);
+            }
+            catch (Exception exception)
+            {
+                SetEditing(false);
+                MessageBox.Show(
+                    Window.GetWindow(this),
+                    exception.Message,
+                    "Song Restore Failed",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Error);
+                UpdateStatus();
+            }
+        }
+
+        private void OpenBackupsButton_Click(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                Directory.CreateDirectory(SongBackupService.BackupRoot);
+                if (!ProcessHelper.TryStartProcess(SongBackupService.BackupRoot))
+                    throw new InvalidOperationException("The backup folder could not be opened.");
+            }
+            catch (Exception exception)
+            {
+                MessageBox.Show(
+                    Window.GetWindow(this),
+                    exception.Message,
+                    "Open Backups Failed",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Error);
+            }
+        }
+
+        private void SongGrid_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            UpdateInteractionState();
+        }
+
+        private SongContribution? GetSelectedContribution()
+        {
+            if (SongGrid.SelectedItem is not SongListItem song)
+                return null;
+
+            return song.Song.EffectiveContribution;
+        }
+
+        private IEnumerable<SongContribution> GetManagerDisabledContributions()
+        {
+            return songItems
+                .SelectMany(song => song.Sources)
+                .Select(source => source.Contribution)
+                .Where(contribution => contribution.IsEditable
+                    && (contribution.IsDisabled || contribution.IsPartiallyDisabled));
+        }
+
+        private bool HasManagerDisabledSongs()
+        {
+            return GetManagerDisabledContributions().Any();
         }
     }
 }

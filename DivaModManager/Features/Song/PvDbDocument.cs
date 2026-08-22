@@ -25,6 +25,7 @@ namespace DivaModManager.Features.Song
         public string Key { get; init; } = string.Empty;
         public string Value { get; init; } = string.Empty;
         public string OriginalContent { get; init; } = string.Empty;
+        public string ActiveContent { get; init; } = string.Empty;
         public bool IsManagerDisabled { get; init; }
         public string DisableOperationId { get; init; } = string.Empty;
     }
@@ -38,7 +39,7 @@ namespace DivaModManager.Features.Song
             RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
         private static readonly Regex DisabledRecordRegex = new(
-            @"^\s*#\s*DMM-SONG-DISABLED:(?<operation>\S+)\s+(?<record>pv_\d+\.[^=]+=.*)$",
+            @"^\s*#\s*DMM-SONG-DISABLED:(?<operation>\S+)\s+(?<record>\s*pv_\d+\.[^=]+=.*)$",
             RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
         static PvDbDocument()
@@ -126,6 +127,7 @@ namespace DivaModManager.Features.Song
                 Key = match.Groups["key"].Value.Trim(),
                 Value = match.Groups["value"].Value.Trim(),
                 OriginalContent = line.Content,
+                ActiveContent = candidate,
                 IsManagerDisabled = isDisabled,
                 DisableOperationId = operationId,
             };
