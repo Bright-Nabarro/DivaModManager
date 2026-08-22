@@ -1,5 +1,5 @@
 
-DivaModManager by Enomoto v1.3.1.35
+DivaModManager by Enomoto v1.3.1.37
 
 ## 注意 (必ずお読みください)
 

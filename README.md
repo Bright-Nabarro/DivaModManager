@@ -11,6 +11,8 @@ This fork focuses specifically on improving compatibility with Steam Deck and St
 
 ## TODO1 - Songs（第一阶段）
 
+> 实现状态（`select-songs` 分支）：首版的数据扫描、PV ID 冲突展示、按 Mod 来源启停、外部备份与恢复、详情和松散音频预览已经完成。自动回归可运行 `dotnet run --project DivaModManager.SongRegressionTests -c Debug`；SteamOS Game Mode 下的实际音频输出仍需设备验收。
+
 ### 可行性结论
 
 该功能可以实现，而且项目中已经存在一套被隐藏的 `Features/Song` 页面骨架、主窗口 Tab 入口和初始化流程。不过现有实现是“每一行 PV DB 配置显示成一行”，冲突检测、数字排序、音频路径和编辑功能都没有真正完成，因此应该保留入口并重写数据层，不应直接在旧的行级模型上继续堆功能。

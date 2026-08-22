@@ -1,0 +1,426 @@
+using DivaModManager;
+using DivaModManager.Features.Song;
+using NAudio.Wave;
+using System.Diagnostics;
+using System.Text;
+
+namespace DivaModManager.SongRegressionTests;
+
+internal static class Program
+{
+    private static int assertionCount;
+
+    private static int Main(string[] args)
+    {
+        Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
+        if (args.Length == 2 && args[0].Equals("--scan", StringComparison.OrdinalIgnoreCase))
+            return RunReadOnlyCatalogScan(args[1]);
+
+        var testRoot = Path.Combine(Path.GetTempPath(), $"DmmSongRegression-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(testRoot);
+
+        // SongBackupService resolves this lazily. Point it at the isolated fixture before first use.
+        Global.assemblyLocation = Path.Combine(testRoot, "app");
+        Directory.CreateDirectory(Global.assemblyLocation);
+
+        try
+        {
+            TestCatalogFilteringLoadOrderAndConflicts(testRoot, out var gameDirectory);
+            TestAlphabeticalFallback(testRoot);
+            TestLosslessEncodingRoundTrips(testRoot);
+            TestReversibleEditsAndBackups(gameDirectory);
+            TestMultichannelDownmix();
+
+            Console.WriteLine($"PASS: {assertionCount} song regression assertions.");
+            return 0;
+        }
+        catch (Exception exception)
+        {
+            Console.Error.WriteLine("FAIL: Songs regression test failed.");
+            Console.Error.WriteLine(exception);
+            return 1;
+        }
+        finally
+        {
+            TryDeleteDirectory(testRoot);
+        }
+    }
+
+    private static int RunReadOnlyCatalogScan(string modsDirectory)
+    {
+        try
+        {
+            var result = new SongCatalogService().Load(modsDirectory);
+            var conflicts = result.Songs.Count(song => SongConflictService.Analyze(song).HasConflict);
+            Console.WriteLine($"Active Mods: {result.ActiveMods.Count}");
+            Console.WriteLine($"Databases: {result.ScannedDatabaseCount}");
+            Console.WriteLine($"Parsed PV groups: {result.ParsedContributionCount}");
+            Console.WriteLine($"Filtered metadata/patch groups: {result.FilteredMetadataContributionCount}");
+            Console.WriteLine($"Songs: {result.Songs.Count}");
+            Console.WriteLine($"PV ID conflicts: {conflicts}");
+            foreach (var warning in result.Warnings)
+                Console.WriteLine($"Warning: {warning}");
+            return 0;
+        }
+        catch (Exception exception)
+        {
+            Console.Error.WriteLine(exception);
+            return 1;
+        }
+    }
+
+    private static void TestCatalogFilteringLoadOrderAndConflicts(string testRoot, out string gameDirectory)
+    {
+        gameDirectory = Path.Combine(testRoot, "PriorityGame");
+        var modsDirectory = Path.Combine(gameDirectory, "mods");
+        Directory.CreateDirectory(modsDirectory);
+        File.WriteAllText(
+            Path.Combine(gameDirectory, "config.toml"),
+            "enabled = true\npriority = [\"Song B\", \"Song A\", \"Localization\", \"Movie Patch\", \"Disabled\"]\n",
+            new UTF8Encoding(false));
+
+        var songADatabase = CreateMod(modsDirectory, "Song A", enabled: true, new[]
+        {
+            "pv_0007.song_name=Song A",
+            "pv_0007.song_file_name=rom/sound/pv_007.ogg",
+            "pv_0007.songinfo.music=Composer A",
+            "pv_9.song_name=Song Nine",
+            "pv_9.difficulty.easy.0.script_file_name=rom/script/pv_009_easy.dsc",
+            "unrelated.setting=keep exactly",
+        });
+        CreateResource(songADatabase.IncludeRoot, "rom/sound/pv_007.ogg");
+        CreateResource(songADatabase.IncludeRoot, "rom/script/pv_009_easy.dsc");
+
+        var songBDatabase = CreateMod(modsDirectory, "Song B", enabled: true, new[]
+        {
+            "pv_7.difficulty.normal.0.script_file_name=rom/script/pv_007_normal.dsc",
+        });
+        CreateResource(songBDatabase.IncludeRoot, "rom/script/pv_007_normal.dsc");
+
+        _ = CreateMod(modsDirectory, "Localization", enabled: true, new[]
+        {
+            "pv_7.song_name=Translated title only",
+            "pv_7.songinfo.music=Translated credit",
+        });
+
+        var moviePatchDatabase = CreateMod(modsDirectory, "Movie Patch", enabled: true, new[]
+        {
+            "pv_7.movie_file_name=rom/movie/pv_007.usm",
+        });
+        CreateResource(moviePatchDatabase.IncludeRoot, "rom/movie/pv_007.usm");
+
+        var disabledDatabase = CreateMod(modsDirectory, "Disabled", enabled: false, new[]
+        {
+            "pv_10.song_name=Disabled song",
+            "pv_10.song_file_name=rom/sound/pv_010.ogg",
+        });
+        CreateResource(disabledDatabase.IncludeRoot, "rom/sound/pv_010.ogg");
+
+        var omittedDatabase = CreateMod(modsDirectory, "Omitted From Priority", enabled: true, new[]
+        {
+            "pv_11.song_name=Omitted song",
+            "pv_11.song_file_name=rom/sound/pv_011.ogg",
+        });
+        CreateResource(omittedDatabase.IncludeRoot, "rom/sound/pv_011.ogg");
+
+        var result = new SongCatalogService().Load(modsDirectory);
+        SequenceEqual(new[] { "Song B", "Song A", "Localization", "Movie Patch" }, result.ActiveMods.Select(mod => mod.Name),
+            "DML priority and per-Mod enabled state must define the effective Mod set.");
+        Equal(4, result.ScannedDatabaseCount, "Only effective Mods should be scanned.");
+        Equal(5, result.ParsedContributionCount, "Every PV group in effective databases should be classified.");
+        Equal(2, result.FilteredMetadataContributionCount,
+            "A translation-only group and a movie-only patch must both be filtered.");
+        SequenceEqual(new uint[] { 7, 9 }, result.Songs.Select(song => song.PvId),
+            "Only strict, resource-backed song contributions should enter Songs.");
+
+        var pv7 = Single(result.Songs, song => song.PvId == 7, "PV 7 must exist.");
+        SequenceEqual(new[] { "Song B", "Song A" }, pv7.Contributions.Select(source => source.ModName),
+            "Rows must preserve effective Mod priority and expose only actual song sources.");
+        Equal("Song B, Song A", pv7.ModSources, "The row must label all contributing Mods.");
+        var pv7Conflict = SongConflictService.Analyze(pv7);
+        True(pv7Conflict.HasConflict, "Leading-zero and plain numeric PV IDs must collide.");
+        SequenceEqual(new[] { "Song B", "Song A" }, pv7Conflict.ActiveModNames,
+            "Only actual active song Mods should appear in a conflict.");
+
+        var pv9 = Single(result.Songs, song => song.PvId == 9, "PV 9 must exist.");
+        False(SongConflictService.Analyze(pv9).HasConflict, "A single source must not be marked as a conflict.");
+        Equal("Song A", pv9.ModSources, "A single song row must expose its Mod source.");
+    }
+
+    private static void TestAlphabeticalFallback(string testRoot)
+    {
+        var gameDirectory = Path.Combine(testRoot, "AlphabeticalGame");
+        var modsDirectory = Path.Combine(gameDirectory, "mods");
+        Directory.CreateDirectory(modsDirectory);
+        File.WriteAllText(Path.Combine(gameDirectory, "config.toml"), "enabled = true\n", new UTF8Encoding(false));
+        _ = CreateMod(modsDirectory, "zebra", enabled: true, Array.Empty<string>());
+        _ = CreateMod(modsDirectory, "Alpha", enabled: true, Array.Empty<string>());
+        Directory.CreateDirectory(Path.Combine(modsDirectory, "Broken Without Config"));
+
+        var loadResult = EffectiveModLoadOrder.Load(modsDirectory);
+        SequenceEqual(new[] { "Alpha", "zebra" }, loadResult.Mods.Select(mod => mod.Name),
+            "An empty root priority must fall back to case-insensitive alphabetical directory order.");
+        True(loadResult.Warnings.Any(warning => warning.Contains("Broken Without Config", StringComparison.Ordinal)),
+            "A malformed Mod must be skipped with a diagnostic.");
+    }
+
+    private static void TestLosslessEncodingRoundTrips(string testRoot)
+    {
+        const string databaseText = "pv_42.song_name=初音ミク\r\npv_42.song_file_name=rom/sound/test.ogg\n# final comment\r";
+        var cases = new[]
+        {
+            (Name: "utf8-bom", Encoding: (Encoding)new UTF8Encoding(true, true), Bom: true),
+            (Name: "utf16-le", Encoding: (Encoding)new UnicodeEncoding(false, true, true), Bom: true),
+            (Name: "cp932", Encoding: Encoding.GetEncoding(932), Bom: false),
+        };
+
+        foreach (var testCase in cases)
+        {
+            var path = Path.Combine(testRoot, $"encoding-{testCase.Name}.txt");
+            var bytes = Encode(databaseText, testCase.Encoding, testCase.Bom);
+            File.WriteAllBytes(path, bytes);
+            var document = PvDbDocument.Load(path);
+            var roundTrip = document.Encode(document.Lines.Select(line => line.Content));
+
+            True(bytes.SequenceEqual(roundTrip), $"{testCase.Name} bytes and mixed line endings must round-trip exactly.");
+            Equal(testCase.Bom, document.HasByteOrderMark, $"{testCase.Name} BOM state must be retained.");
+            Equal(2, document.Records.Count, $"{testCase.Name} records must parse.");
+            True(document.Records.All(record => record.PvId == 42), $"{testCase.Name} PV IDs must parse.");
+        }
+    }
+
+    private static void TestReversibleEditsAndBackups(string gameDirectory)
+    {
+        if (Process.GetProcessesByName("DivaMegaMix").Length > 0)
+            throw new InvalidOperationException("Close DivaMegaMix before running the song edit regression test.");
+
+        var modsDirectory = Path.Combine(gameDirectory, "mods");
+        var editService = new SongEditService();
+        var originalCatalog = new SongCatalogService().Load(modsDirectory);
+        var originalContribution = FindContribution(originalCatalog, 9, "Song A");
+        var databasePath = originalContribution.DatabasePath;
+        var originalBytes = File.ReadAllBytes(databasePath);
+
+        var disableResult = editService.SetContributionEnabled(originalContribution, enabled: false);
+        True(disableResult.Changed && disableResult.ChangedLineCount == 2,
+            "Disabling must mark every selected PV line and only those lines.");
+        True(disableResult.Backup != null
+            && File.Exists(disableResult.Backup.SnapshotPath)
+            && File.Exists(disableResult.Backup.ManifestPath),
+            "A complete snapshot and manifest must exist before replacement.");
+        var disabledDocument = PvDbDocument.Load(databasePath);
+        True(disabledDocument.Records.Where(record => record.PvId == 9).All(record => record.IsManagerDisabled),
+            "All selected PV records must carry Manager markers.");
+        False(disabledDocument.Records.Where(record => record.PvId == 7).Any(record => record.IsManagerDisabled),
+            "Other songs in the same database must remain active.");
+
+        var disabledCatalog = new SongCatalogService().Load(modsDirectory);
+        var disabledContribution = FindContribution(disabledCatalog, 9, "Song A");
+        True(disabledContribution.IsDisabled,
+            "A Manager-disabled, resource-backed song must stay visible so it can be restored.");
+        var enableResult = editService.SetContributionEnabled(disabledContribution, enabled: true);
+        True(enableResult.Changed, "A disabled contribution must be re-enableable.");
+        True(originalBytes.SequenceEqual(File.ReadAllBytes(databasePath)),
+            "Disable then enable must restore the original database bytes exactly.");
+
+        var refreshed = new SongCatalogService().Load(modsDirectory);
+        _ = editService.SetContributionEnabled(FindContribution(refreshed, 9, "Song A"), enabled: false);
+        var afterSecondDisable = new SongCatalogService().Load(modsDirectory);
+        var restoreResult = editService.RestoreLatestDatabaseBackup(FindContribution(afterSecondDisable, 9, "Song A"));
+        True(restoreResult.Changed && originalBytes.SequenceEqual(File.ReadAllBytes(databasePath)),
+            "Database restore must select a chain-compatible snapshot and recover exact bytes.");
+
+        var beforeBatch = new SongCatalogService().Load(modsDirectory);
+        _ = editService.SetContributionEnabled(FindContribution(beforeBatch, 7, "Song A"), enabled: false);
+        var betweenBatch = new SongCatalogService().Load(modsDirectory);
+        _ = editService.SetContributionEnabled(FindContribution(betweenBatch, 9, "Song A"), enabled: false);
+        var disabledForBatch = new SongCatalogService().Load(modsDirectory);
+        var batchSources = new[]
+        {
+            FindContribution(disabledForBatch, 7, "Song A"),
+            FindContribution(disabledForBatch, 9, "Song A"),
+        };
+        var batchResult = editService.RestoreManagerDisabledSongs(batchSources, "RegressionRestoreAll");
+        Equal(1, batchResult.DatabaseCount, "Batch restore should rewrite a shared database once.");
+        Equal(2, batchResult.SongCount, "Batch restore should report both selected PV IDs.");
+        True(originalBytes.SequenceEqual(File.ReadAllBytes(databasePath)),
+            "Batch restore must recover all Manager-disabled records without changing unrelated bytes.");
+
+        var staleContribution = FindContribution(new SongCatalogService().Load(modsDirectory), 9, "Song A");
+        File.AppendAllText(databasePath, "# external change\n", new UTF8Encoding(false));
+        Throws<InvalidOperationException>(
+            () => editService.SetContributionEnabled(staleContribution, enabled: false),
+            exception => exception.Message.Contains("changed after", StringComparison.Ordinal),
+            "An externally changed database must fail the expected-SHA check.");
+        File.WriteAllBytes(databasePath, originalBytes);
+
+        True(Directory.Exists(SongBackupService.BackupRoot)
+            && Directory.EnumerateFiles(SongBackupService.BackupRoot, "manifest.json", SearchOption.AllDirectories).Any(),
+            "Song backups must be stored under the Manager config directory.");
+    }
+
+    private static void TestMultichannelDownmix()
+    {
+        var eightChannels = new ArraySampleProvider(
+            44100,
+            8,
+            new[] { 0.01f, 0.02f, 0.03f, 0.04f, 0.05f, 0.06f, 0.07f, 0.08f });
+        var downmixer = new MultiChannelToStereoSampleProvider(eightChannels);
+        var stereo = new float[2];
+        Equal(2, downmixer.Read(stereo, 0, stereo.Length), "One eight-channel frame must produce one stereo frame.");
+        Near(0.16f, stereo[0], 0.00001f, "Even multichannel left stems must be summed dynamically.");
+        Near(0.20f, stereo[1], 0.00001f, "Even multichannel right stems must be summed dynamically.");
+
+        var mono = new MultiChannelToStereoSampleProvider(new ArraySampleProvider(48000, 1, new[] { 0.25f }));
+        Array.Clear(stereo);
+        Equal(2, mono.Read(stereo, 0, stereo.Length), "One mono frame must produce one stereo frame.");
+        Near(0.25f, stereo[0], 0.00001f, "Mono must be copied to the left channel.");
+        Near(0.25f, stereo[1], 0.00001f, "Mono must be copied to the right channel.");
+    }
+
+    private static FixtureDatabase CreateMod(
+        string modsDirectory,
+        string modName,
+        bool enabled,
+        IReadOnlyList<string> databaseLines)
+    {
+        var modDirectory = Path.Combine(modsDirectory, modName);
+        var includeRoot = Path.Combine(modDirectory, "content");
+        var databasePath = Path.Combine(includeRoot, "rom", "mod_pv_db.txt");
+        Directory.CreateDirectory(Path.GetDirectoryName(databasePath)!);
+        File.WriteAllText(
+            Path.Combine(modDirectory, "config.toml"),
+            $"enabled = {enabled.ToString().ToLowerInvariant()}\ninclude = [\"content\"]\n",
+            new UTF8Encoding(false));
+        File.WriteAllText(databasePath, string.Join("\r\n", databaseLines), new UTF8Encoding(false));
+        return new FixtureDatabase(includeRoot, databasePath);
+    }
+
+    private static void CreateResource(string includeRoot, string relativePath)
+    {
+        var path = Path.Combine(includeRoot, relativePath.Replace('/', Path.DirectorySeparatorChar));
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllBytes(path, new byte[] { 0x44, 0x4D, 0x4D });
+    }
+
+    private static SongContribution FindContribution(SongCatalogResult catalog, uint pvId, string modName)
+    {
+        var song = Single(catalog.Songs, candidate => candidate.PvId == pvId, $"PV {pvId} must exist.");
+        return Single(song.Contributions, source => source.ModName == modName,
+            $"PV {pvId} must have source '{modName}'.");
+    }
+
+    private static byte[] Encode(string text, Encoding encoding, bool includePreamble)
+    {
+        var payload = encoding.GetBytes(text);
+        if (!includePreamble)
+            return payload;
+
+        var preamble = encoding.GetPreamble();
+        var bytes = new byte[preamble.Length + payload.Length];
+        Buffer.BlockCopy(preamble, 0, bytes, 0, preamble.Length);
+        Buffer.BlockCopy(payload, 0, bytes, preamble.Length, payload.Length);
+        return bytes;
+    }
+
+    private static T Single<T>(IEnumerable<T> source, Func<T, bool> predicate, string message)
+    {
+        var matches = source.Where(predicate).ToList();
+        if (matches.Count != 1)
+            throw new InvalidOperationException($"{message} Expected one match, found {matches.Count}.");
+        assertionCount++;
+        return matches[0];
+    }
+
+    private static void True(bool condition, string message)
+    {
+        assertionCount++;
+        if (!condition)
+            throw new InvalidOperationException(message);
+    }
+
+    private static void False(bool condition, string message) => True(!condition, message);
+
+    private static void Equal<T>(T expected, T actual, string message) where T : notnull
+    {
+        assertionCount++;
+        if (!EqualityComparer<T>.Default.Equals(expected, actual))
+            throw new InvalidOperationException($"{message} Expected '{expected}', found '{actual}'.");
+    }
+
+    private static void SequenceEqual<T>(IEnumerable<T> expected, IEnumerable<T> actual, string message)
+    {
+        assertionCount++;
+        var expectedList = expected.ToList();
+        var actualList = actual.ToList();
+        if (!expectedList.SequenceEqual(actualList))
+        {
+            throw new InvalidOperationException(
+                $"{message} Expected [{string.Join(", ", expectedList)}], found [{string.Join(", ", actualList)}].");
+        }
+    }
+
+    private static void Near(float expected, float actual, float tolerance, string message)
+    {
+        assertionCount++;
+        if (Math.Abs(expected - actual) > tolerance)
+            throw new InvalidOperationException($"{message} Expected {expected}, found {actual}.");
+    }
+
+    private static void Throws<TException>(Action action, Func<TException, bool> predicate, string message)
+        where TException : Exception
+    {
+        assertionCount++;
+        try
+        {
+            action();
+        }
+        catch (TException exception) when (predicate(exception))
+        {
+            return;
+        }
+
+        throw new InvalidOperationException(message);
+    }
+
+    private static void TryDeleteDirectory(string path)
+    {
+        try
+        {
+            if (Directory.Exists(path))
+                Directory.Delete(path, recursive: true);
+        }
+        catch (IOException)
+        {
+            // Temp fixture cleanup must not obscure the test result.
+        }
+        catch (UnauthorizedAccessException)
+        {
+            // Temp fixture cleanup must not obscure the test result.
+        }
+    }
+
+    private sealed record FixtureDatabase(string IncludeRoot, string DatabasePath);
+
+    private sealed class ArraySampleProvider : ISampleProvider
+    {
+        private readonly float[] samples;
+        private int position;
+
+        public ArraySampleProvider(int sampleRate, int channels, float[] samples)
+        {
+            WaveFormat = WaveFormat.CreateIeeeFloatWaveFormat(sampleRate, channels);
+            this.samples = samples;
+        }
+
+        public WaveFormat WaveFormat { get; }
+
+        public int Read(float[] buffer, int offset, int count)
+        {
+            var available = Math.Min(count, samples.Length - position);
+            Array.Copy(samples, position, buffer, offset, available);
+            position += available;
+            return available;
+        }
+    }
+}
