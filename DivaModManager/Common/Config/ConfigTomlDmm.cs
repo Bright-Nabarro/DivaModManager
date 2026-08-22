@@ -33,7 +33,7 @@ namespace DivaModManager.Common.Config
         [IgnoreDataMember]
         public static readonly string CONFIG_E_TOML_NAME = $"config_e.toml";
         [IgnoreDataMember]
-        public static readonly string CONFIG_E_TOML_PATH = Path.Combine(Global.assemblyLocation, CONFIG_E_TOML_NAME);
+        public static readonly string CONFIG_E_TOML_PATH = ConfigStorage.GetPath(CONFIG_E_TOML_NAME);
         [IgnoreDataMember]
         public ExtractInfo.EXTERNAL_EXTRACTOR ExtractorWinRar { get; set; } = ExtractInfo.EXTERNAL_EXTRACTOR.NOT_CHECK;
         [IgnoreDataMember]
@@ -458,6 +458,8 @@ namespace DivaModManager.Common.Config
             Logger.WriteLine($"{MeInfo} Start.", LoggerType.Debug);
 
             var ret = false;
+
+            ConfigStorage.EnsureDirectory();
 
             if (FileHelper.FileExists(CONFIG_E_TOML_PATH))
             {

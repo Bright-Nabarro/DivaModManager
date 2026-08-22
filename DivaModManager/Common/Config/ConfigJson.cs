@@ -21,7 +21,7 @@ namespace DivaModManager.Common.Config
     public class ConfigJson
     {
         public static readonly string CONFIG_JSON_NAME = "Config.json";
-        public static readonly string CONFIG_JSON_PATH = Path.Combine(Global.assemblyLocation, CONFIG_JSON_NAME);
+        public static readonly string CONFIG_JSON_PATH = ConfigStorage.GetPath(CONFIG_JSON_NAME);
         public static readonly string CURRENT_GAME = "Project DIVA Mega Mix\u002B";
         public static readonly string CURRENT_LOADOUT = "Default";
 
@@ -107,8 +107,10 @@ namespace DivaModManager.Common.Config
             // catchに入るとloggerが使えないため、一度newしてから読み込んで置き換え
             ConfigJson config = new() { IsNew = true };
 
+            ConfigStorage.EnsureDirectory();
+
             // --- Config.json 読み込みのエラーハンドリング改善 ---
-            string configFilePath = Path.Combine(Global.assemblyLocation, CONFIG_JSON_NAME);
+            string configFilePath = CONFIG_JSON_PATH;
             if (FileHelper.FileExists(configFilePath))
             {
                 try
@@ -236,6 +238,9 @@ namespace DivaModManager.Common.Config
             var retryCntOver = false;
             if (Global.IsMainWindowLoaded)
             {
+                if (!ConfigStorage.EnsureDirectory())
+                    return false;
+
                 Global.ConfigJson.LastUpdateDateTime = DateTime.Now.ToString();
                 Global.ConfigJson.CurrentVersion = App.Version;
                 Global.ConfigJson.CurrentConfig.Loadouts[Global.ConfigJson.Configs[Global.ConfigJson.CurrentGame].CurrentLoadout] = Global.ModList_All;
