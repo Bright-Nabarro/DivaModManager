@@ -904,19 +904,17 @@
                                     </ContextMenu>
                                 </DataGrid.ContextMenu>
                                 <DataGrid.Columns>
-                                    <DataGridCheckBoxColumn Header="Enabled" Binding="{Binding enabled, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged, NotifyOnTargetUpdated=True}" IsReadOnly="False" Width="58" CanUserResize="False">
-                                        <DataGridCheckBoxColumn.CellStyle>
-                                            <Style TargetType="DataGridCell">
-                                                <EventSetter Event="ToggleButton.Checked" Handler="EnabledColumn_OnChecked"/>
-                                                <EventSetter Event="ToggleButton.Unchecked" Handler="EnabledColumn_OnUnchecked"/>
-                                                <Style.Triggers>
-                                                    <Trigger Property="IsMouseOver" Value="True">
-                                                        <Setter Property="IsEditing" Value="True" />
-                                                    </Trigger>
-                                                </Style.Triggers>
-                                            </Style>
-                                        </DataGridCheckBoxColumn.CellStyle>
-                                    </DataGridCheckBoxColumn>
+                                    <DataGridTemplateColumn Header="Enabled" IsReadOnly="False" Width="58" CanUserResize="False">
+                                        <DataGridTemplateColumn.CellTemplate>
+                                            <DataTemplate>
+                                                <CheckBox
+                                                    HorizontalAlignment="Center"
+                                                    VerticalAlignment="Center"
+                                                    IsChecked="{Binding enabled, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged, NotifyOnTargetUpdated=True}"
+                                                    Click="EnabledColumn_OnClick"/>
+                                            </DataTemplate>
+                                        </DataGridTemplateColumn.CellTemplate>
+                                    </DataGridTemplateColumn>
                                     <DataGridTextColumn Header="Priority" Binding="{Binding priority, Mode=TwoWay, NotifyOnTargetUpdated=True}" Width="67" IsReadOnly="False" CanUserResize="True">
                                         <DataGridTextColumn.ElementStyle>
                                             <Style TargetType="TextBlock">
