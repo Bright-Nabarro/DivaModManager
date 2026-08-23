@@ -328,12 +328,13 @@ namespace DivaModManager
             }
 
             await App.Current.Dispatcher.InvokeAsync(() => OnFirstOpenAsync());
-            if (!Global.IsWine && Global.ConfigToml.DivaModManagerUpdateCheck)
-            {
-                Logger.WriteLine("Checking for DivaModManager update...", LoggerType.Info);
-                if (await DMMUpdater.CheckForDMMUpdate(new CancellationTokenSource()))
-                    Close();
-            }
+            // DivaModManager self-update is disabled until this fork publishes releases.
+            //if (!Global.IsWine && Global.ConfigToml.DivaModManagerUpdateCheck)
+            //{
+            //    Logger.WriteLine("Checking for DivaModManager update...", LoggerType.Info);
+            //    if (await DMMUpdater.CheckForDMMUpdate(new CancellationTokenSource()))
+            //        Close();
+            //}
             if (!Global.IsWine && Global.ConfigToml.DivaModLoaderUpdateCheck)
             {
                 Logger.WriteLine("Checking for DivaModLoader update...", LoggerType.Info);
@@ -1272,10 +1273,11 @@ namespace DivaModManager
                 //Global.logger.WriteLine("Checking for mod all updates...", LoggerType.Info);
                 //await ModUpdater.CheckForUpdates(Global.config.Configs[Global.config.CurrentGame].ModsFolder, this, false);
 
-                // Update Checkボタンなら設定ファイルを参照しない
-                Logger.WriteLine("Checking for DivaModManager update...", LoggerType.Info);
-                if (await DMMUpdater.CheckForDMMUpdate(new CancellationTokenSource()))
-                    Close();    // DMMeDownloadで展開、手動更新のためCloseしない
+                // DivaModManager self-update is disabled until this fork publishes releases.
+                //Logger.WriteLine("Checking for DivaModManager update...", LoggerType.Info);
+                //if (await DMMUpdater.CheckForDMMUpdate(new CancellationTokenSource()))
+                //    Close();    // DMMeDownloadで展開、手動更新のためCloseしない
+
                 Logger.WriteLine($"Checking for DivaModLoader update...", LoggerType.Info);
                 await DMLUpdater.CheckForDMLUpdate(new CancellationTokenSource());
                 await RefreshAsync();

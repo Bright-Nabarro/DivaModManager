@@ -749,7 +749,7 @@
                         </ComboBox>
                         <Button Name="CoreUpdateButton" Foreground="#f2f2f2" FontSize="18" Content="Core Update" Margin="0,0,10,0" Height="35" 
                                 VerticalAlignment="Center" HorizontalAlignment="Stretch" Grid.Column="7" Background="#181818" BorderBrush="#252525" FontFamily="{StaticResource DmmFont}" 
-                                Click="CoreUpdateButton_Click" ToolTip="Updates to DivaModLoader and DivaModManager."/>
+                                Click="CoreUpdateButton_Click" ToolTip="Updates to DivaModLoader."/>
                         <TextBox Name="SearchModListTextBox" Grid.Column ="0" Grid.Row ="1" Grid.ColumnSpan="3" Margin="10,0,90,0" TextWrapping="Wrap" 
                                  VerticalAlignment="Center" FontSize="18" KeyDown="SearchModListTextBox_KeyDown"
                                  Foreground="#303030" Padding="4,0,0,0" FontFamily="{StaticResource DmmFont}" IsEnabled="False" 
