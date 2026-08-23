@@ -221,17 +221,11 @@
                             <Setter Property="BorderBrush" Value="#D45D66"/>
                             <Setter Property="BorderThickness" Value="2,0,0,0"/>
                         </DataTrigger>
-                        <Trigger Property="IsSelected" Value="True">
-                            <Setter Property="Background" Value="#115F58"/>
-                            <Setter Property="Foreground" Value="#f2f2f2"/>
-                            <Setter Property="BorderBrush" Value="#197A70"/>
-                            <Setter Property="BorderThickness" Value="2,0,0,0"/>
-                        </Trigger>
                     </Style.Triggers>
                 </Style>
             </DataGrid.RowStyle>
             <DataGrid.Columns>
-                <DataGridTemplateColumn Width="58" CanUserResize="False" CanUserSort="False" Header="Enabled" IsReadOnly="False">
+                <DataGridTemplateColumn Width="65" CanUserResize="False" CanUserSort="False" Header="Enabled" IsReadOnly="False">
                     <DataGridTemplateColumn.CellTemplate>
                         <DataTemplate>
                             <CheckBox
@@ -249,18 +243,6 @@
                     Binding="{Binding PvId}"
                     Header="PV ID"
                     SortMemberPath="PvId"/>
-                <DataGridTemplateColumn Width="125" Header="Status" SortMemberPath="HasConflict">
-                    <DataGridTemplateColumn.CellTemplate>
-                        <DataTemplate>
-                            <TextBlock
-                                VerticalAlignment="Center"
-                                FontSize="13"
-                                FontWeight="SemiBold"
-                                Foreground="#ff858d"
-                                Text="{Binding ConflictLabel}"/>
-                        </DataTemplate>
-                    </DataGridTemplateColumn.CellTemplate>
-                </DataGridTemplateColumn>
                 <DataGridTextColumn
                     Width="2*"
                     MinWidth="220"
@@ -293,6 +275,18 @@
                     Binding="{Binding ActiveSourceCount}"
                     Header="Sources"
                     SortMemberPath="ActiveSourceCount"/>
+                <DataGridTemplateColumn Width="125" Header="Status" SortMemberPath="HasConflict">
+                    <DataGridTemplateColumn.CellTemplate>
+                        <DataTemplate>
+                            <TextBlock
+                                VerticalAlignment="Center"
+                                FontSize="13"
+                                FontWeight="SemiBold"
+                                Foreground="#ff858d"
+                                Text="{Binding ConflictLabel}"/>
+                        </DataTemplate>
+                    </DataGridTemplateColumn.CellTemplate>
+                </DataGridTemplateColumn>
             </DataGrid.Columns>
         </DataGrid>
 
