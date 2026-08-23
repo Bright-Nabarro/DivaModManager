@@ -1,16 +1,14 @@
 
 (JP)
 これはエラー報告テンプレートです。
-以下の情報をご確認いただき、問題がなければ、Discordなどに貼り付けて、開発者にエラーの詳細をご連絡ください。
+以下の情報をご確認いただき、このforkのIssueに投稿してください。
 記入例については、「エラー報告用テンプレート 記入例.txt」をご覧ください。
 
-以下のいずれかの方法でご連絡ください（いずれか1つを選択してください）。
-1. @enomoto_r02（Discord）にDMを送る
-2. Project DIVA Modding 2nd(Discordサーバー)のチャンネル"diva-help"またはdiva-threads内sの"DivaModManager by Enomoto"に投稿する
-3. GameBananaの"DivaModManager by Enomoto"配布ページに報告を投稿する
+以下のURLから報告してください。
+https://github.com/Bright-Nabarro/DivaModManager/issues
 
 【注意】
-上記2または3の場合、他のユーザーもあなたの報告を閲覧できます。
+他のユーザーもあなたの報告を閲覧できます。
 同じ問題が発生しているユーザーの役に立つかもしれませんが、内容は誰でも閲覧できるためユーザー名など個人情報の記載にはご注意ください。
 
 

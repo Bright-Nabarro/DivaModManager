@@ -91,7 +91,7 @@ namespace DivaModManager.Misk
             }
             else
             {
-                PreviewImage.Source = new BitmapImage(new Uri("pack://application:,,,/DivaModManager;component/Assets/preview_enomoto.png"));
+                PreviewImage.Source = new BitmapImage(new Uri("pack://application:,,,/DivaModManager;component/Assets/preview.png"));
                 PreviewImage.Visibility = Visibility.Visible;
             }
             Title = $"{packageName} Changelog";

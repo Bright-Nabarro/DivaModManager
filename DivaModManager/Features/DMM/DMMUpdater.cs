@@ -23,7 +23,7 @@ namespace DivaModManager.Features.DMM
 {
     public class DMMUpdater
     {
-        private static readonly string MODULE_NAME = "DivaModManager by Enomoto";
+        private static readonly string MODULE_NAME = "DivaModManager";
 
         private static ProgressBox progressBox;
         private static GitHubClient client;
@@ -33,7 +33,7 @@ namespace DivaModManager.Features.DMM
         private static void InitSetup()
         {
             if (IsInitSetup) { return; }
-            client = new GitHubClient(new ProductHeaderValue("DivaModManager-by-Enomoto"));
+            client = new GitHubClient(new ProductHeaderValue("DivaModManager"));
             IsInitSetup = true;
         }
 
@@ -47,10 +47,10 @@ namespace DivaModManager.Features.DMM
             var localVersion = Assembly.GetExecutingAssembly().GetName().Version.ToString();
 
             InitSetup();
-            var owner = "enomoto-r02";
-            var repo = "DivaModManager-by-Enomoto";
+            var owner = "Bright-Nabarro";
+            var repo = "DivaModManager";
             var timeout = TimeSpan.FromSeconds(Global.ConfigToml.GitHubApiTimeoutSec);
-            Logger.WriteLine($"Download DivaModManager by Enomoto from Github. (This timeout is {timeout} seconds.)", LoggerType.Debug);
+            Logger.WriteLine($"Download DivaModManager from GitHub. (This timeout is {timeout} seconds.)", LoggerType.Debug);
 
             Release release = new();
             try
@@ -65,7 +65,7 @@ namespace DivaModManager.Features.DMM
                 }
                 if (UpdateAvailable(onlineVersion, localVersion))
                 {
-                    UpdateChangelogBox notification = new(release, "DivaModManager by Enomoto", $"A new version of DivaModManager by Enomoto is available (v{onlineVersion})!", null, false);
+                    UpdateChangelogBox notification = new(release, "DivaModManager", $"A new version of DivaModManager is available (v{onlineVersion})!", null, false);
                     notification.ShowDialog();
                     notification.Activate();
                     if (notification.YesNo)
@@ -104,7 +104,7 @@ namespace DivaModManager.Features.DMM
                             var AutomaticFailedMsg = App.Current.Dispatcher.Invoke(() => WindowHelper.DMMWindowOpen(89));
                             if (AutomaticFailedMsg == WindowHelper.WindowCloseStatus.Yes)
                             {
-                                ProcessHelper.TryStartProcess("https://github.com/enomoto-r02/DivaModManager-by-Enomoto/releases");
+                                ProcessHelper.TryStartProcess("https://github.com/Bright-Nabarro/DivaModManager/releases");
                             }
                             return false;
                         }
@@ -123,12 +123,12 @@ namespace DivaModManager.Features.DMM
                     }
                     else
                     {
-                        Logger.WriteLine($"Update for DivaModManager by Enomoto {onlineVersion} cancelled.", LoggerType.Info);
+                        Logger.WriteLine($"Update for DivaModManager {onlineVersion} cancelled.", LoggerType.Info);
                     }
                 }
                 else
                 { 
-                    Logger.WriteLine($"No update for DivaModManager by Enomoto {onlineVersion} available.", LoggerType.Info);
+                    Logger.WriteLine($"No update for DivaModManager {onlineVersion} available.", LoggerType.Info);
                 }
             }
             catch (AggregateException)
@@ -137,7 +137,7 @@ namespace DivaModManager.Features.DMM
                 var resultWindow = WindowHelper.DMMWindowOpenAsync(25, replaceList);
                 if (resultWindow.Result == WindowHelper.WindowCloseStatus.Yes)
                 {
-                    ProcessHelper.TryStartProcess("https://github.com/enomoto-r02/DivaModManager-by-Enomoto/releases");
+                    ProcessHelper.TryStartProcess("https://github.com/Bright-Nabarro/DivaModManager/releases");
                 }
                 return false;
             }
@@ -164,7 +164,7 @@ namespace DivaModManager.Features.DMM
                 progressBox = new ProgressBox(cancellationToken);
                 progressBox.progressBar.Value = 0;
                 progressBox.progressText.Text = $"Downloading {fileName}";
-                progressBox.Title = "DivaModManager by Enomoto Update Progress";
+                progressBox.Title = "DivaModManager Update Progress";
                 progressBox.finished = false;
                 progressBox.Show();
                 progressBox.Activate();

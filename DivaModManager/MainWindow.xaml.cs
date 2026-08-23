@@ -66,7 +66,7 @@ namespace DivaModManager
         #endregion
 
         private FlowDocument defaultFlow = new();
-        private string defaultText = "Welcome to DivaModManager by Enomoto!\n\n" +
+        private string defaultText = "Welcome to DivaModManager!\n\n" +
             "To show metadata here:\nRight Click Row > Configure Mod and add author, version, and/or date fields" +
             "\nand/or Right Click Row > Fetch Metadata and confirm the GameBanana or DivaModArchive URL of the mod";
         ListSortDirection direction = ListSortDirection.Ascending;
@@ -152,7 +152,7 @@ namespace DivaModManager
                 Global.WindowLogger = new WindowLogger(ConsoleWindow);
 
                 Logger.WriteLine(string.Join(" ", $"{MeInfo}", "Start."), LoggerType.Debug, param: ParamInfo);
-                Logger.WriteLine($"DivaModManager by Enomoto v{App.Version}{App.TestVersion} Loading...", LoggerType.Info);
+                Logger.WriteLine($"DivaModManager v{App.Version}{App.TestVersion} Loading...", LoggerType.Info);
 
                 IsEnabledControls(false);
 
@@ -268,7 +268,7 @@ namespace DivaModManager
 
                 defaultFlow.Blocks.Add(ConvertToFlowParagraph(defaultText));
                 DescriptionWindow.Document = defaultFlow;
-                var bitmap = new BitmapImage(new Uri("pack://application:,,,/DivaModManager;component/Assets/preview_enomoto.png"));
+                var bitmap = new BitmapImage(new Uri("pack://application:,,,/DivaModManager;component/Assets/preview.png"));
                 ImageBehavior.SetAnimatedSource(Preview, bitmap);
                 ImageBehavior.SetAnimatedSource(PreviewBG, null);
 
@@ -330,7 +330,7 @@ namespace DivaModManager
             await App.Current.Dispatcher.InvokeAsync(() => OnFirstOpenAsync());
             if (!Global.IsWine && Global.ConfigToml.DivaModManagerUpdateCheck)
             {
-                Logger.WriteLine("Checking for DivaModManager by Enomoto update...", LoggerType.Info);
+                Logger.WriteLine("Checking for DivaModManager update...", LoggerType.Info);
                 if (await DMMUpdater.CheckForDMMUpdate(new CancellationTokenSource()))
                     Close();
             }
@@ -354,7 +354,7 @@ namespace DivaModManager
                 await RefreshAsync();
             });
 
-            Logger.WriteLine($"DivaModManager by Enomoto v{App.Version}{App.TestVersion} Loaded!", LoggerType.Info);
+            Logger.WriteLine($"DivaModManager v{App.Version}{App.TestVersion} Loaded!", LoggerType.Info);
 
             // セットアップが完了していない場合は次のステップを表示
             if (string.IsNullOrEmpty(Global.ConfigJson.Configs[Global.ConfigJson.CurrentGame].Launcher))
@@ -663,7 +663,7 @@ namespace DivaModManager
             {
                 infos.Add($"DivaModLoader(nothing)");
             }
-            infos.Add($"DivaModManager by Enomoto v{App.Version}{App.TestVersion}");
+            infos.Add($"DivaModManager v{App.Version}{App.TestVersion}");
 
             if (Global.ConfigJson.CurrentConfig.FirstOpen && totalCount > 0)
             {
@@ -890,7 +890,7 @@ namespace DivaModManager
 
         private void GitHubButton_Click(object sender, RoutedEventArgs e)
         {
-            ProcessHelper.TryStartProcess($"https://github.com/enomoto-r02/DivaModManager-by-Enomoto/releases");
+            ProcessHelper.TryStartProcess($"https://github.com/Bright-Nabarro/DivaModManager/releases");
         }
 
         private void GitHubSponsorsButton_Click(object sender, RoutedEventArgs e)
@@ -1273,7 +1273,7 @@ namespace DivaModManager
                 //await ModUpdater.CheckForUpdates(Global.config.Configs[Global.config.CurrentGame].ModsFolder, this, false);
 
                 // Update Checkボタンなら設定ファイルを参照しない
-                Logger.WriteLine("Checking for DivaModManager by Enomoto update...", LoggerType.Info);
+                Logger.WriteLine("Checking for DivaModManager update...", LoggerType.Info);
                 if (await DMMUpdater.CheckForDMMUpdate(new CancellationTokenSource()))
                     Close();    // DMMeDownloadで展開、手動更新のためCloseしない
                 Logger.WriteLine($"Checking for DivaModLoader update...", LoggerType.Info);
@@ -1724,7 +1724,7 @@ namespace DivaModManager
         {
             try
             {
-                var bitmap = new BitmapImage(new Uri("pack://application:,,,/DivaModManager;component/Assets/preview_enomoto.png"));
+                var bitmap = new BitmapImage(new Uri("pack://application:,,,/DivaModManager;component/Assets/preview.png"));
                 // if (bitmap.CanFreeze) bitmap.Freeze();
                 ImageBehavior.SetAnimatedSource(Preview, bitmap);
                 ImageBehavior.SetAnimatedSource(PreviewBG, null); // BG はクリア
@@ -2461,7 +2461,7 @@ namespace DivaModManager
                     GBBrowserRefreshButton.Visibility = Visibility.Visible;
                     if (FeedGenerator.exception.Message.Contains("JSON tokens"))
                     {
-                        GBBrowserMessage.Text = "Uh oh! DivaModManager by Enomoto failed to deserialize the GameBanana feed.";
+                        GBBrowserMessage.Text = "Uh oh! DivaModManager failed to deserialize the GameBanana feed.";
                         return;
                     }
                     GBBrowserMessage.Text = Regex.Match(FeedGenerator.exception.Message, @"\d+").Value switch
@@ -2486,7 +2486,7 @@ namespace DivaModManager
                     GBErrorPanel.Visibility = Visibility.Visible;
                     GBBrowserRefreshButton.Visibility = Visibility.Collapsed;
                     GBBrowserMessage.Visibility = Visibility.Visible;
-                    GBBrowserMessage.Text = "DivaModManager by Enomoto couldn't find any mods.";
+                    GBBrowserMessage.Text = "DivaModManager couldn't find any mods.";
                 }
                 GBPageBox.ItemsSource = Enumerable.Range(1, (int)FeedGenerator.CurrentFeed.TotalPages);
                 await Dispatcher.InvokeAsync(async () =>
@@ -2509,7 +2509,7 @@ namespace DivaModManager
                     else
                     {
                         GBFeedBox.Visibility = Visibility.Collapsed;
-                        ShowBrowserError("DivaModManager by Enomoto couldn't find any mods matching the criteria.");
+                        ShowBrowserError("DivaModManager couldn't find any mods matching the criteria.");
                         GBPageRight.IsEnabled = false;
                         GBPageLeft.IsEnabled = false;
                         GBPageBox.ItemsSource = null;
@@ -2584,7 +2584,7 @@ namespace DivaModManager
                         DMABrowserRefreshButton.Visibility = Visibility.Visible;
                         if (DMAFeedGenerator.exception.Message.Contains("JSON tokens"))
                         {
-                            DMABrowserMessage.Text = "Uh oh! DivaModManager by Enomoto failed to deserialize the DivaModArchive feed.";
+                            DMABrowserMessage.Text = "Uh oh! DivaModManager failed to deserialize the DivaModArchive feed.";
                             return;
                         }
                         DMABrowserMessage.Text = Regex.Match(DMAFeedGenerator.exception.Message, @"\d+").Value switch
@@ -2609,7 +2609,7 @@ namespace DivaModManager
                         DMAErrorPanel.Visibility = Visibility.Visible;
                         DMABrowserRefreshButton.Visibility = Visibility.Collapsed;
                         DMABrowserMessage.Visibility = Visibility.Visible;
-                        DMABrowserMessage.Text = "DivaModManager by Enomoto couldn't find any mods.";
+                        DMABrowserMessage.Text = "DivaModManager couldn't find any mods.";
                     }
                     DMAPageBox.ItemsSource = Enumerable.Range(1, (int)DMAFeedGenerator.CurrentFeed.TotalPages);
                     DMAPageBox.SelectedValue = DMApage;

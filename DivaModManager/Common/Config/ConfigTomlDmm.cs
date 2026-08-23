@@ -103,8 +103,8 @@ namespace DivaModManager.Common.Config
         private bool? _DivaModLoaderUpdateCheck { get; set; } = true;
 
         [DataMember(Name = "divamodmanager_update_check")]
-        [DataMemberCommentEN("Check for updates to DivaModManager by Enomoto when the tool starts.\nDefault : true")]
-        [DataMemberCommentJP("ツールの起動時にDivaModManager by Enomoto のアップデートを確認します。\nDefault：true")]
+        [DataMemberCommentEN("Check for updates to DivaModManager when the tool starts.\nDefault : true")]
+        [DataMemberCommentJP("ツールの起動時にDivaModManager のアップデートを確認します。\nDefault：true")]
         public bool DivaModManagerUpdateCheck
         {
             get { return _DivaModManagerUpdateCheck != null && (bool)_DivaModManagerUpdateCheck; }
@@ -429,14 +429,14 @@ namespace DivaModManager.Common.Config
         private bool? _ConflictModWhenCreateScreenShot { get; set; } = true;
 
         [DataMember(Name = "github_sponsors_window")]
-        [DataMemberCommentEN("Display the GitHub Sponsor window at startup.\nDefault : true")]
-        [DataMemberCommentJP("起動時にGitHubスポンサーウィンドウを表示する。\nDefault : true")]
+        [DataMemberCommentEN("Display the GitHub Sponsor window at startup.\nDefault : false")]
+        [DataMemberCommentJP("起動時にGitHubスポンサーウィンドウを表示する。\nDefault : false")]
         public bool GitHubSposorsWindow
         {
             get { return _GitHubSposorsWindow != null && (bool)_GitHubSposorsWindow; }
             set { _GitHubSposorsWindow = value; }
         }
-        private bool? _GitHubSposorsWindow { get; set; } = true;
+        private bool? _GitHubSposorsWindow { get; set; } = false;
 
         public ConfigTomlDmm()
         {

@@ -172,7 +172,6 @@
             HorizontalScrollBarVisibility="Auto"
             IsReadOnly="True"
             RowBackground="#202020"
-            RowDetailsVisibilityMode="VisibleWhenSelected"
             SelectionMode="Single"
             SelectionChanged="SongGrid_SelectionChanged"
             VerticalScrollBarVisibility="Auto"
@@ -199,7 +198,7 @@
                     <Setter Property="BorderBrush" Value="#111111"/>
                     <Setter Property="BorderThickness" Value="0,0,1,0"/>
                     <Setter Property="Background" Value="Transparent"/>
-                    <Setter Property="ToolTip" Value="Select the row to show all Mod sources."/>
+                    <Setter Property="ToolTip" Value="Select the row to show its Mod sources on the right."/>
                 </Style>
             </DataGrid.CellStyle>
             <DataGrid.RowStyle>
@@ -278,67 +277,6 @@
                     Header="Sources"
                     SortMemberPath="ActiveSourceCount"/>
             </DataGrid.Columns>
-            <DataGrid.RowDetailsTemplate>
-                <DataTemplate>
-                    <Border
-                        Margin="8,2,8,8"
-                        Padding="10,7"
-                        Background="#181818"
-                        BorderBrush="#3f3f3f"
-                        BorderThickness="1"
-                        CornerRadius="3">
-                        <StackPanel>
-                            <TextBlock
-                                Margin="0,0,0,5"
-                                FontSize="13"
-                                Foreground="#bdbdbd"
-                                Text="Song sources (DML load order)"/>
-                            <ItemsControl ItemsSource="{Binding Sources}">
-                                <ItemsControl.ItemTemplate>
-                                    <DataTemplate>
-                                        <Grid Margin="0,2">
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="42"/>
-                                                <ColumnDefinition Width="72"/>
-                                                <ColumnDefinition Width="75"/>
-                                                <ColumnDefinition Width="180"/>
-                                                <ColumnDefinition Width="55"/>
-                                                <ColumnDefinition Width="2*"/>
-                                                <ColumnDefinition Width="190"/>
-                                                <ColumnDefinition Width="2*"/>
-                                            </Grid.ColumnDefinitions>
-                                            <CheckBox
-                                                Grid.Column="0"
-                                                HorizontalAlignment="Center"
-                                                VerticalAlignment="Center"
-                                                Click="SongEnabledCheckBox_Click"
-                                                IsChecked="{Binding IsEnabled, Mode=OneWay}"
-                                                IsEnabled="{Binding CanEdit}"
-                                                ToolTip="{Binding EditToolTip}"/>
-                                            <Button
-                                                Grid.Column="1"
-                                                Height="24"
-                                                Margin="3,0"
-                                                Click="PreviewSourceButton_Click"
-                                                Background="#252525"
-                                                BorderBrush="#4a4a4a"
-                                                Content="Preview"
-                                                FontSize="12"
-                                                Foreground="#f2f2f2"/>
-                                            <TextBlock Grid.Column="2" VerticalAlignment="Center" Foreground="#62d7ca" Text="{Binding Status}"/>
-                                            <TextBlock Grid.Column="3" Margin="6,0" VerticalAlignment="Center" Foreground="#f2f2f2" Text="{Binding ModName}" TextTrimming="CharacterEllipsis"/>
-                                            <TextBlock Grid.Column="4" Margin="6,0" VerticalAlignment="Center" Foreground="#bdbdbd" Text="{Binding Priority, StringFormat=P{0}}"/>
-                                            <TextBlock Grid.Column="5" Margin="6,0" VerticalAlignment="Center" Foreground="#f2f2f2" Text="{Binding Title}" TextTrimming="CharacterEllipsis"/>
-                                            <TextBlock Grid.Column="6" Margin="6,0" VerticalAlignment="Center" Foreground="#bdbdbd" Text="{Binding ResourceSummary}"/>
-                                            <TextBlock Grid.Column="7" Margin="6,0" VerticalAlignment="Center" Foreground="#909090" Text="{Binding DatabaseRelativePath}" TextTrimming="CharacterEllipsis"/>
-                                        </Grid>
-                                    </DataTemplate>
-                                </ItemsControl.ItemTemplate>
-                            </ItemsControl>
-                        </StackPanel>
-                    </Border>
-                </DataTemplate>
-            </DataGrid.RowDetailsTemplate>
         </DataGrid>
 
         <Border
@@ -364,17 +302,131 @@
                 </Style>
             </Border.Resources>
             <Grid>
-                <TextBlock
-                    x:Name="PreviewPlaceholderTextBlock"
-                    HorizontalAlignment="Center"
-                    VerticalAlignment="Center"
-                    FontSize="15"
-                    Foreground="#777777"
-                    Text="Select a song to preview"/>
-                <ScrollViewer
-                    x:Name="PreviewScrollViewer"
-                    VerticalScrollBarVisibility="Auto"
-                    Visibility="Collapsed">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="*"/>
+                </Grid.RowDefinitions>
+
+                <StackPanel Grid.Row="0">
+                    <TextBlock
+                        Margin="0,0,0,7"
+                        FontSize="13"
+                        Foreground="#bdbdbd"
+                        Text="Song sources (DML load order)"/>
+                    <ScrollViewer MaxHeight="190" VerticalScrollBarVisibility="Auto">
+                        <ItemsControl ItemsSource="{Binding SelectedItem.Sources, ElementName=SongGrid}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Border
+                                        Margin="0,0,0,6"
+                                        Padding="7,6"
+                                        Background="#202020"
+                                        BorderBrush="#3f3f3f"
+                                        BorderThickness="1"
+                                        CornerRadius="3">
+                                        <Grid>
+                                            <Grid.RowDefinitions>
+                                                <RowDefinition Height="Auto"/>
+                                                <RowDefinition Height="Auto"/>
+                                                <RowDefinition Height="Auto"/>
+                                                <RowDefinition Height="Auto"/>
+                                            </Grid.RowDefinitions>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="28"/>
+                                                <ColumnDefinition Width="68"/>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="66"/>
+                                            </Grid.ColumnDefinitions>
+                                            <CheckBox
+                                                Grid.RowSpan="3"
+                                                HorizontalAlignment="Center"
+                                                VerticalAlignment="Center"
+                                                Click="SongEnabledCheckBox_Click"
+                                                IsChecked="{Binding IsEnabled, Mode=OneWay}"
+                                                IsEnabled="{Binding CanEdit}"
+                                                ToolTip="{Binding EditToolTip}"/>
+                                            <TextBlock
+                                                Grid.Column="1"
+                                                VerticalAlignment="Center"
+                                                FontSize="12"
+                                                FontWeight="SemiBold"
+                                                Foreground="#62d7ca"
+                                                Text="{Binding Status}"/>
+                                            <TextBlock
+                                                Grid.Column="2"
+                                                Margin="4,0"
+                                                VerticalAlignment="Center"
+                                                Foreground="#f2f2f2"
+                                                Text="{Binding ModName}"
+                                                TextTrimming="CharacterEllipsis"/>
+                                            <TextBlock
+                                                Grid.Column="3"
+                                                HorizontalAlignment="Right"
+                                                VerticalAlignment="Center"
+                                                Foreground="#bdbdbd"
+                                                Text="{Binding Priority, StringFormat=P{0}}"/>
+                                            <TextBlock
+                                                Grid.Row="1"
+                                                Grid.Column="1"
+                                                Grid.ColumnSpan="2"
+                                                Margin="0,4,5,0"
+                                                Foreground="#e7e7e7"
+                                                Text="{Binding Title}"
+                                                TextTrimming="CharacterEllipsis"/>
+                                            <Button
+                                                Grid.Row="1"
+                                                Grid.RowSpan="2"
+                                                Grid.Column="3"
+                                                Height="25"
+                                                Margin="4,3,0,0"
+                                                VerticalAlignment="Top"
+                                                Click="PreviewSourceButton_Click"
+                                                Background="#252525"
+                                                BorderBrush="#4a4a4a"
+                                                Content="Preview"
+                                                FontSize="11"
+                                                Foreground="#f2f2f2"/>
+                                            <TextBlock
+                                                Grid.Row="2"
+                                                Grid.Column="1"
+                                                Grid.ColumnSpan="2"
+                                                Margin="0,3,5,0"
+                                                FontSize="11"
+                                                Foreground="#aaaaaa"
+                                                Text="{Binding ResourceSummary}"/>
+                                            <TextBlock
+                                                Grid.Row="3"
+                                                Grid.Column="1"
+                                                Grid.ColumnSpan="3"
+                                                Margin="0,3,0,0"
+                                                FontSize="10"
+                                                Foreground="#777777"
+                                                Text="{Binding DatabaseRelativePath}"
+                                                TextTrimming="CharacterEllipsis"
+                                                ToolTip="{Binding DatabaseRelativePath}"/>
+                                        </Grid>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </ScrollViewer>
+                </StackPanel>
+
+                <Separator Grid.Row="1" Margin="0,5,0,5" Background="#424242"/>
+
+                <Grid Grid.Row="2" Margin="0,4,0,0">
+                    <TextBlock
+                        x:Name="PreviewPlaceholderTextBlock"
+                        HorizontalAlignment="Center"
+                        VerticalAlignment="Center"
+                        FontSize="15"
+                        Foreground="#777777"
+                        Text="Select a song to preview"/>
+                    <ScrollViewer
+                        x:Name="PreviewScrollViewer"
+                        VerticalScrollBarVisibility="Auto"
+                        Visibility="Collapsed">
                     <StackPanel>
                         <TextBlock FontSize="12" Foreground="#62d7ca" Text="{Binding PvId, StringFormat=PV {0}}"/>
                         <TextBlock Margin="0,2,0,0" FontSize="21" FontWeight="SemiBold" Foreground="#f2f2f2" Text="{Binding Title}" TextWrapping="Wrap"/>
@@ -467,7 +519,8 @@
                         <TextBlock Style="{StaticResource PreviewLabelStyle}" Text="Database"/>
                         <TextBlock Style="{StaticResource PreviewValueStyle}" FontSize="11" Foreground="#888888" Text="{Binding DatabasePath}"/>
                     </StackPanel>
-                </ScrollViewer>
+                    </ScrollViewer>
+                </Grid>
             </Grid>
         </Border>
     </Grid>

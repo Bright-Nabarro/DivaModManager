@@ -43,7 +43,7 @@ namespace DivaModManager.Features.Song
         public bool IsEnabled => DirectSource?.IsEnabled == true;
         public bool CanToggleDirectly => DirectSource?.CanEdit == true;
         public string ToggleToolTip => Sources.Count > 1
-            ? "Select the row and use the per-source checkboxes below."
+            ? "Select the row and use the per-source checkboxes on the right."
             : DirectSource?.EditToolTip ?? string.Empty;
 
         public bool Matches(string query)
