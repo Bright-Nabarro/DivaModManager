@@ -14,6 +14,9 @@ namespace DivaModManager.Features.Song
         {
             Song = song;
             Conflict = SongConflictService.Analyze(song);
+            var kanaCategory = SongKanaCategoryService.Classify(song.Reading);
+            KanaTag = kanaCategory.Tag;
+            KanaSortOrder = kanaCategory.SortOrder;
             var effectiveContribution = song.EffectiveContribution;
             Sources = song.Contributions
                 .OrderBy(contribution => contribution.Priority)
@@ -33,6 +36,8 @@ namespace DivaModManager.Features.Song
         public SongConflictInfo Conflict { get; }
         public IReadOnlyList<SongSourceListItem> Sources { get; }
         public uint PvId => Song.PvId;
+        public string KanaTag { get; }
+        public int KanaSortOrder { get; }
         public string Title => Song.Title;
         public bool HasConflict => Conflict.HasConflict;
         public string ConflictLabel => HasConflict
@@ -62,6 +67,7 @@ namespace DivaModManager.Features.Song
 
             query = query.Trim();
             return PvId.ToString().Contains(query, StringComparison.OrdinalIgnoreCase)
+                || KanaTag.Contains(query, StringComparison.OrdinalIgnoreCase)
                 || Title.Contains(query, StringComparison.OrdinalIgnoreCase)
                 || ModSources.Contains(query, StringComparison.OrdinalIgnoreCase)
                 || Sources.Any(source => source.DatabaseRelativePath.Contains(query, StringComparison.OrdinalIgnoreCase));

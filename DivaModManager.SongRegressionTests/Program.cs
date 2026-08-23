@@ -31,6 +31,7 @@ internal static class Program
             TestLosslessEncodingRoundTrips(testRoot);
             TestReversibleEditsAndBackups(gameDirectory);
             TestStrictSongLoadouts(gameDirectory);
+            TestKanaCategories();
             TestMultichannelDownmix();
 
             Console.WriteLine($"PASS: {assertionCount} song regression assertions.");
@@ -319,6 +320,37 @@ internal static class Program
         Equal(1, softwareVolume.Read(volumeSample, 0, 1), "Software volume must preserve the sample count.");
         Near(0.2f, volumeSample[0], 0.00001f,
             "Preview volume must be applied to PCM samples without calling the WinMM output-volume API.");
+    }
+
+    private static void TestKanaCategories()
+    {
+        Equal("あ", SongKanaCategoryService.Classify("あいことば").Tag,
+            "A-row readings must use the game's kana group.");
+        Equal("か", SongKanaCategoryService.Classify("ぎおん").Tag,
+            "Voiced kana must use the corresponding unvoiced row.");
+        Equal("さ", SongKanaCategoryService.Classify("ジョーカー").Tag,
+            "Katakana readings must be normalized before grouping.");
+        Equal("た", SongKanaCategoryService.Classify("っぽい").Tag,
+            "Small kana must use its gojuon row.");
+        Equal("は", SongKanaCategoryService.Classify("ぱずる").Tag,
+            "Semi-voiced kana must use the corresponding unvoiced row.");
+        Equal("わ", SongKanaCategoryService.Classify("ん").Tag,
+            "The terminal kana must use the game's final kana row.");
+        Equal("わ", SongKanaCategoryService.Classify("Wake up!").Tag,
+            "English readings must use the closest gojuon consonant row.");
+        Equal("か", SongKanaCategoryService.Classify("Gion2").Tag,
+            "Romanized voiced consonants must use the corresponding unvoiced row.");
+        Equal("は", SongKanaCategoryService.Classify("hobo mizu no awa").Tag,
+            "Romanized readings must remain in the gojuon groups.");
+        Equal("其他", SongKanaCategoryService.Classify(null).Tag,
+            "Missing readings must have an explicit fallback tag.");
+
+        var orderedTags = new[] { "あ", "か", "さ", "た", "な", "は", "ま", "や", "ら", "わ", "4" }
+            .Select(reading => SongKanaCategoryService.Classify(reading))
+            .Select(category => category.SortOrder)
+            .ToList();
+        SequenceEqual(Enumerable.Range(0, 11), orderedTags,
+            "Kana tags must sort in the same row order as the game, with fallback last.");
     }
 
     private static void TestStrictSongLoadouts(string gameDirectory)

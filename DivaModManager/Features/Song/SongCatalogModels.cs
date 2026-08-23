@@ -115,6 +115,15 @@ namespace DivaModManager.Features.Song
             ?? Contributions.OrderBy(contribution => contribution.Priority).FirstOrDefault();
 
         public string DisplayPvId => PvId.ToString();
+        public string Reading => Contributions
+            .Where(contribution => !contribution.IsDisabled)
+            .OrderBy(contribution => contribution.Priority)
+            .Select(contribution => contribution.Reading)
+            .FirstOrDefault(value => !string.IsNullOrWhiteSpace(value))
+            ?? Contributions.OrderBy(contribution => contribution.Priority)
+                .Select(contribution => contribution.Reading)
+                .FirstOrDefault(value => !string.IsNullOrWhiteSpace(value))
+            ?? string.Empty;
         public string Title => Contributions
             .Where(contribution => !contribution.IsDisabled)
             .OrderBy(contribution => contribution.Priority)
