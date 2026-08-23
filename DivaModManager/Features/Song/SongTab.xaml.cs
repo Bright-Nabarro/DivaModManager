@@ -288,6 +288,13 @@ namespace DivaModManager.Features.Song
                 || isEditing
                 || SongLoadoutBox.SelectedItem is not SongLoadoutInfo selected)
                 return;
+            if (!ConfirmFirstInvasiveSongEdit())
+            {
+                isUpdatingLoadouts = true;
+                SongLoadoutBox.SelectedItem = null;
+                isUpdatingLoadouts = false;
+                return;
+            }
 
             SetEditing(true, $"Checking Songs loadout '{selected.Name}'...");
             try
@@ -359,35 +366,8 @@ namespace DivaModManager.Features.Song
             if (pending.Count == 0)
                 return;
 
-            bool hasInvasiveEditHistory;
-            try
-            {
-                hasInvasiveEditHistory = backupService.HasInvasiveEditHistory(Global.ModsFolder);
-            }
-            catch (Exception exception)
-            {
-                MessageBox.Show(
-                    Window.GetWindow(this),
-                    $"The Songs edit history could not be checked, so no files were changed.\n\n{exception.Message}",
-                    "Songs History Check Failed",
-                    MessageBoxButton.OK,
-                    MessageBoxImage.Error);
+            if (!ConfirmFirstInvasiveSongEdit())
                 return;
-            }
-
-            if (!hasInvasiveEditHistory)
-            {
-                var confirm = MessageBox.Show(
-                    Window.GetWindow(this),
-                    "Songs changes directly edit third-party Mod database files.\n\n"
-                    + "DivaModManager will create a complete backup before every changed database is replaced. "
-                    + "Audio, video, and DSC files are never deleted. Continue with the first Songs change?",
-                    "Enable Songs Editing",
-                    MessageBoxButton.OKCancel,
-                    MessageBoxImage.Warning);
-                if (confirm != MessageBoxResult.OK)
-                    return;
-            }
 
             SetEditing(true, $"Applying {pending.Count:N0} pending song change(s)...");
             try
@@ -413,6 +393,37 @@ namespace DivaModManager.Features.Song
                     MessageBoxImage.Error);
                 UpdateStatus();
             }
+        }
+
+        private bool ConfirmFirstInvasiveSongEdit()
+        {
+            bool hasInvasiveEditHistory;
+            try
+            {
+                hasInvasiveEditHistory = backupService.HasInvasiveEditHistory(Global.ModsFolder);
+            }
+            catch (Exception exception)
+            {
+                MessageBox.Show(
+                    Window.GetWindow(this),
+                    $"The Songs edit history could not be checked, so no files were changed.\n\n{exception.Message}",
+                    "Songs History Check Failed",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Error);
+                return false;
+            }
+
+            if (hasInvasiveEditHistory)
+                return true;
+
+            return MessageBox.Show(
+                Window.GetWindow(this),
+                "Songs changes directly edit third-party Mod database files.\n\n"
+                + "DivaModManager will create a complete backup before every changed database is replaced. "
+                + "Audio, video, and DSC files are never deleted. Continue with the first Songs change?",
+                "Enable Songs Editing",
+                MessageBoxButton.OKCancel,
+                MessageBoxImage.Warning) == MessageBoxResult.OK;
         }
 
         private void DiscardSongChangesButton_Click(object sender, RoutedEventArgs e)
