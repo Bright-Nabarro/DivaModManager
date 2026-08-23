@@ -1,12 +1,14 @@
 using System;
 using System.Collections.Generic;
+using System.ComponentModel;
 using System.Linq;
+using System.Runtime.CompilerServices;
 
 #nullable enable
 
 namespace DivaModManager.Features.Song
 {
-    public sealed class SongListItem
+    public sealed class SongListItem : INotifyPropertyChanged
     {
         public SongListItem(SongEntry song)
         {
@@ -21,7 +23,11 @@ namespace DivaModManager.Features.Song
                     contribution,
                     ReferenceEquals(contribution, effectiveContribution)))
                 .ToList();
+            foreach (var source in Sources)
+                source.PropertyChanged += Source_PropertyChanged;
         }
+
+        public event PropertyChangedEventHandler? PropertyChanged;
 
         public SongEntry Song { get; }
         public SongConflictInfo Conflict { get; }
@@ -29,7 +35,9 @@ namespace DivaModManager.Features.Song
         public uint PvId => Song.PvId;
         public string Title => Song.Title;
         public bool HasConflict => Conflict.HasConflict;
-        public string ConflictLabel => HasConflict ? "PV ID CONFLICT" : string.Empty;
+        public string ConflictLabel => HasConflict
+            ? HasPendingChange ? "PV ID CONFLICT · PENDING" : "PV ID CONFLICT"
+            : HasPendingChange ? "PENDING" : string.Empty;
         public int ActiveSourceCount => Conflict.ActiveModNames.Count;
         public string ModSources => string.Join(", ", Song.Contributions
             .OrderBy(contribution => contribution.Priority)
@@ -42,6 +50,7 @@ namespace DivaModManager.Features.Song
         public SongSourceListItem? DirectSource => Sources.Count == 1 ? Sources[0] : null;
         public bool IsEnabled => DirectSource?.IsEnabled == true;
         public bool CanToggleDirectly => DirectSource?.CanEdit == true;
+        public bool HasPendingChange => Sources.Any(source => source.HasPendingChange);
         public string ToggleToolTip => Sources.Count > 1
             ? "Select the row and use the per-source checkboxes on the right."
             : DirectSource?.EditToolTip ?? string.Empty;
@@ -72,15 +81,37 @@ namespace DivaModManager.Features.Song
                 && resource.Key.StartsWith("difficulty.", StringComparison.Ordinal)
                 && resource.Key.EndsWith(".script_file_name", StringComparison.Ordinal);
         }
+
+        private void Source_PropertyChanged(object? sender, PropertyChangedEventArgs e)
+        {
+            if (e.PropertyName is nameof(SongSourceListItem.IsEnabled)
+                or nameof(SongSourceListItem.HasPendingChange)
+                or nameof(SongSourceListItem.Status))
+            {
+                OnPropertyChanged(nameof(IsEnabled));
+                OnPropertyChanged(nameof(HasPendingChange));
+                OnPropertyChanged(nameof(ConflictLabel));
+            }
+        }
+
+        private void OnPropertyChanged([CallerMemberName] string? propertyName = null)
+        {
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
+        }
     }
 
-    public sealed class SongSourceListItem
+    public sealed class SongSourceListItem : INotifyPropertyChanged
     {
         public SongSourceListItem(SongContribution contribution, bool isEffective)
         {
             Contribution = contribution;
             IsEffective = isEffective;
+            OriginalEnabled = !contribution.IsDisabled;
+            isEnabled = OriginalEnabled;
         }
+
+        public event PropertyChangedEventHandler? PropertyChanged;
+        private bool isEnabled;
 
         public SongContribution Contribution { get; }
         public string ModName => Contribution.ModName;
@@ -96,7 +127,9 @@ namespace DivaModManager.Features.Song
             _ => "pv_db",
         };
         public bool IsEffective { get; }
-        public bool IsEnabled => !Contribution.IsDisabled;
+        public bool OriginalEnabled { get; }
+        public bool IsEnabled => isEnabled;
+        public bool HasPendingChange => IsEnabled != OriginalEnabled;
         public string EffectiveLabel => IsEffective && IsEnabled ? "Effective" : string.Empty;
         public bool CanEdit => Contribution.IsEditable && !Contribution.IsPartiallyDisabled;
         public string EditToolTip => !Contribution.IsEditable
@@ -104,7 +137,9 @@ namespace DivaModManager.Features.Song
             : Contribution.IsPartiallyDisabled
                 ? "This source is only partially marked. Restore its database backup before editing it again."
                 : IsEnabled ? "Disable this song source." : "Restore this song source.";
-        public string Status => Contribution.IsPartiallyDisabled
+        public string Status => HasPendingChange
+            ? IsEnabled ? "Pending On" : "Pending Off"
+            : Contribution.IsPartiallyDisabled
             ? "Partial"
             : Contribution.IsDisabled
                 ? "Disabled"
@@ -113,6 +148,25 @@ namespace DivaModManager.Features.Song
         public int ChartCount => Contribution.Resources.Count(SongListItem.IsExistingChart);
         public int VideoCount => Contribution.Resources.Count(resource => resource.Exists && resource.Key == "movie_file_name");
         public string ResourceSummary => $"Audio: {AudioCount}   DSC: {ChartCount}   Video: {VideoCount}";
+
+        public void StageEnabled(bool enabled)
+        {
+            if (!CanEdit || isEnabled == enabled)
+                return;
+
+            isEnabled = enabled;
+            OnPropertyChanged(nameof(IsEnabled));
+            OnPropertyChanged(nameof(HasPendingChange));
+            OnPropertyChanged(nameof(Status));
+            OnPropertyChanged(nameof(EffectiveLabel));
+        }
+
+        public void DiscardPendingChange() => StageEnabled(OriginalEnabled);
+
+        private void OnPropertyChanged([CallerMemberName] string? propertyName = null)
+        {
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
+        }
     }
 
     public sealed class SongPreviewAudioTrack

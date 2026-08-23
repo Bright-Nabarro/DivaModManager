@@ -161,10 +161,12 @@ namespace DivaModManager.Features.Song
 
             var visibleCount = songView.Cast<object>().Count();
             var conflictCount = songItems.Count(song => song.HasConflict);
+            var pendingCount = GetPendingSources().Count;
             StatusTextBlock.Text = $"{visibleCount:N0} / {songItems.Count:N0} songs  ·  "
                 + $"{catalog.ActiveMods.Count:N0} active Mods  ·  "
                 + $"{catalog.FilteredMetadataContributionCount:N0} metadata/patch records filtered  ·  "
-                + $"{conflictCount:N0} conflicts";
+                + $"{conflictCount:N0} conflicts"
+                + (pendingCount > 0 ? $"  ·  {pendingCount:N0} pending" : string.Empty);
         }
 
         private void ShowWarnings(IReadOnlyList<string> warnings)
@@ -202,17 +204,21 @@ namespace DivaModManager.Features.Song
         private void UpdateInteractionState()
         {
             var busy = isScanning || isEditing;
+            var pendingCount = GetPendingSources().Count;
             LoadingTextBlock.Visibility = busy ? Visibility.Visible : Visibility.Collapsed;
             LoadingTextBlock.Text = isEditing ? "Updating..." : "Scanning...";
-            RefreshButton.IsEnabled = !busy;
+            RefreshButton.IsEnabled = !busy && pendingCount == 0;
             SearchTextBox.IsEnabled = !busy;
             ConflictOnlyCheckBox.IsEnabled = !busy && songItems.Any(song => song.HasConflict);
-            RestoreDatabaseButton.IsEnabled = !busy
+            RestoreDatabaseButton.IsEnabled = !busy && pendingCount == 0
                 && (GetSelectedContribution()?.IsEditable == true || HasManagerDisabledSongs());
             OpenBackupsButton.IsEnabled = !busy;
-            SongLoadoutBox.IsEnabled = !busy && catalog != null;
-            SaveSongLoadoutButton.IsEnabled = !busy && catalog != null;
+            SongLoadoutBox.IsEnabled = !busy && pendingCount == 0 && catalog != null;
+            SaveSongLoadoutButton.IsEnabled = !busy && pendingCount == 0 && catalog != null;
             SongGrid.IsEnabled = !busy;
+            ApplySongChangesButton.IsEnabled = !busy && pendingCount > 0;
+            DiscardSongChangesButton.IsEnabled = !busy && pendingCount > 0;
+            ApplySongChangesButton.Content = pendingCount > 0 ? $"Apply ({pendingCount})" : "Apply";
         }
 
         private void RefreshLoadoutItems(string? selectedName = null)
@@ -324,7 +330,7 @@ namespace DivaModManager.Features.Song
             UpdateStatus();
         }
 
-        private async void SongEnabledCheckBox_Click(object sender, RoutedEventArgs e)
+        private void SongEnabledCheckBox_Click(object sender, RoutedEventArgs e)
         {
             if (sender is not CheckBox checkBox || isScanning || isEditing)
                 return;
@@ -338,27 +344,60 @@ namespace DivaModManager.Features.Song
             if (source?.CanEdit != true)
                 return;
 
-            var enable = checkBox.IsChecked == true;
-            checkBox.IsChecked = !enable;
+            source.StageEnabled(checkBox.IsChecked == true);
             e.Handled = true;
+            UpdateInteractionState();
+            UpdateStatus();
+        }
 
-            if (!enable)
+        private async void ApplySongChangesButton_Click(object sender, RoutedEventArgs e)
+        {
+            if (isScanning || isEditing)
+                return;
+
+            var pending = GetPendingSources();
+            if (pending.Count == 0)
+                return;
+
+            bool hasInvasiveEditHistory;
+            try
+            {
+                hasInvasiveEditHistory = backupService.HasInvasiveEditHistory(Global.ModsFolder);
+            }
+            catch (Exception exception)
+            {
+                MessageBox.Show(
+                    Window.GetWindow(this),
+                    $"The Songs edit history could not be checked, so no files were changed.\n\n{exception.Message}",
+                    "Songs History Check Failed",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Error);
+                return;
+            }
+
+            if (!hasInvasiveEditHistory)
             {
                 var confirm = MessageBox.Show(
                     Window.GetWindow(this),
-                    $"Disable PV {source.Contribution.PvId} from '{source.ModName}'?\n\n"
-                    + "DivaModManager will back up mod_pv_db.txt first. Audio, video, and DSC files will not be deleted.",
-                    "Disable Song Source",
+                    "Songs changes directly edit third-party Mod database files.\n\n"
+                    + "DivaModManager will create a complete backup before every changed database is replaced. "
+                    + "Audio, video, and DSC files are never deleted. Continue with the first Songs change?",
+                    "Enable Songs Editing",
                     MessageBoxButton.OKCancel,
                     MessageBoxImage.Warning);
                 if (confirm != MessageBoxResult.OK)
                     return;
             }
 
-            SetEditing(true, $"{(enable ? "Restoring" : "Disabling")} PV {source.Contribution.PvId} from {source.ModName}...");
+            SetEditing(true, $"Applying {pending.Count:N0} pending song change(s)...");
             try
             {
-                await Task.Run(() => new SongEditService().SetContributionEnabled(source.Contribution, enable));
+                var states = pending.Select(source => new SongContributionState
+                {
+                    Contribution = source.Contribution,
+                    Enabled = source.IsEnabled,
+                }).ToList();
+                await Task.Run(() => new SongEditService().ApplyContributionStates(states, "ApplyPendingSongs"));
                 SetEditing(false);
                 catalog = null;
                 await RefreshAsync(force: true);
@@ -374,6 +413,14 @@ namespace DivaModManager.Features.Song
                     MessageBoxImage.Error);
                 UpdateStatus();
             }
+        }
+
+        private void DiscardSongChangesButton_Click(object sender, RoutedEventArgs e)
+        {
+            foreach (var source in GetPendingSources())
+                source.DiscardPendingChange();
+            UpdateInteractionState();
+            UpdateStatus();
         }
 
         private void RestoreMenuButton_Click(object sender, RoutedEventArgs e)
@@ -559,6 +606,14 @@ namespace DivaModManager.Features.Song
                 .Select(source => source.Contribution)
                 .Where(contribution => contribution.IsEditable
                     && (contribution.IsDisabled || contribution.IsPartiallyDisabled));
+        }
+
+        private List<SongSourceListItem> GetPendingSources()
+        {
+            return songItems
+                .SelectMany(song => song.Sources)
+                .Where(source => source.HasPendingChange)
+                .ToList();
         }
 
         private bool HasManagerDisabledSongs()

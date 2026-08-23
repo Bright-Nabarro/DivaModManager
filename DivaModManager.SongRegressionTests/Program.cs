@@ -213,13 +213,25 @@ internal static class Program
         var secondAutomaticBackupResult = new SongBackupService().EnsureAutomaticBackups(originalCatalog.ActiveMods);
         Equal(0, secondAutomaticBackupResult.CreatedCount,
             "Repeating an unchanged Songs scan must not duplicate automatic baseline backups.");
+        False(new SongBackupService().HasInvasiveEditHistory(modsDirectory),
+            "Automatic baseline backups must not count as invasive song edits.");
         True(SongBackupService.BackupRoot.EndsWith(Path.Combine("config", "backup", "Songs"), StringComparison.OrdinalIgnoreCase),
             "All new Songs backups must live under config/backup/Songs.");
         var originalContribution = FindContribution(originalCatalog, 9, "Song A");
         var databasePath = originalContribution.DatabasePath;
         var originalBytes = File.ReadAllBytes(databasePath);
+        var stagedSong = new SongListItem(Single(originalCatalog.Songs, song => song.PvId == 9, "PV 9 must be stageable."));
+        stagedSong.DirectSource!.StageEnabled(false);
+        True(stagedSong.HasPendingChange && !stagedSong.IsEnabled,
+            "Clicking Enabled must stage a visible change without editing the database.");
+        True(originalBytes.SequenceEqual(File.ReadAllBytes(databasePath)),
+            "Staging Enabled changes must not write or refresh song files.");
+        stagedSong.DirectSource.DiscardPendingChange();
+        False(stagedSong.HasPendingChange, "Discard must restore the scanned Enabled state in memory.");
 
         var disableResult = editService.SetContributionEnabled(originalContribution, enabled: false);
+        True(new SongBackupService().HasInvasiveEditHistory(modsDirectory),
+            "A successful song database write must suppress the first-edit warning in future sessions.");
         True(disableResult.Changed && disableResult.ChangedLineCount == 2,
             "Disabling must mark every selected PV line and only those lines.");
         True(disableResult.Backup != null

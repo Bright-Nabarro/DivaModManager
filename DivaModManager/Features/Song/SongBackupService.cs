@@ -95,6 +95,38 @@ namespace DivaModManager.Features.Song
             };
         }
 
+        public bool HasInvasiveEditHistory(string modsDirectory)
+        {
+            EnsureBackupRootAndMigrateLegacy();
+            var fullModsDirectory = Path.GetFullPath(modsDirectory);
+            var roots = new[] { BackupRoot, LegacyBackupRoot }
+                .Where(Directory.Exists)
+                .Distinct(StringComparer.OrdinalIgnoreCase);
+            foreach (var root in roots)
+            {
+                IEnumerable<string> manifestPaths;
+                try
+                {
+                    manifestPaths = Directory.EnumerateFiles(root, "manifest.json", SearchOption.AllDirectories).ToList();
+                }
+                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+                {
+                    continue;
+                }
+
+                foreach (var manifestPath in manifestPaths)
+                {
+                    if (!TryReadRecord(manifestPath, out var record)
+                        || record.Manifest.Operation.Equals(SongBackupOperations.AutomaticBaseline, StringComparison.Ordinal))
+                        continue;
+                    if (IsPathInside(fullModsDirectory, record.Manifest.OriginalFilePath))
+                        return true;
+                }
+            }
+
+            return false;
+        }
+
         private bool EnsureAutomaticBackup(SongDatabaseFile database)
         {
             var originalBytes = File.ReadAllBytes(database.FilePath);
@@ -397,6 +429,21 @@ namespace DivaModManager.Features.Song
             var normalizedPath = Path.GetFullPath(path).TrimEnd(Path.DirectorySeparatorChar).ToUpperInvariant();
             var hash = SHA256.HashData(Encoding.UTF8.GetBytes(normalizedPath));
             return Convert.ToHexString(hash).ToLowerInvariant()[..16];
+        }
+
+        private static bool IsPathInside(string rootPath, string candidatePath)
+        {
+            try
+            {
+                var relative = Path.GetRelativePath(Path.GetFullPath(rootPath), Path.GetFullPath(candidatePath));
+                return !Path.IsPathRooted(relative)
+                    && !relative.Equals("..", StringComparison.Ordinal)
+                    && !relative.StartsWith($"..{Path.DirectorySeparatorChar}", StringComparison.Ordinal);
+            }
+            catch (Exception exception) when (exception is ArgumentException or NotSupportedException or PathTooLongException)
+            {
+                return false;
+            }
         }
     }
 }

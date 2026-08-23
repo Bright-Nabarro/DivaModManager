@@ -26,6 +26,8 @@
                 <ColumnDefinition Width="Auto"/>
                 <ColumnDefinition Width="Auto"/>
                 <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition Width="Auto"/>
                 <ColumnDefinition Width="150"/>
                 <ColumnDefinition Width="Auto"/>
                 <ColumnDefinition Width="*"/>
@@ -74,7 +76,7 @@
 
             <TextBlock
                 x:Name="StatusTextBlock"
-                Grid.Column="7"
+                Grid.Column="9"
                 Margin="14,0"
                 VerticalAlignment="Center"
                 FontFamily="{StaticResource DmmFont}"
@@ -85,7 +87,7 @@
 
             <Button
                 x:Name="RestoreDatabaseButton"
-                Grid.Column="3"
+                Grid.Column="5"
                 Width="115"
                 Height="34"
                 Margin="4,0"
@@ -110,7 +112,7 @@
 
             <Button
                 x:Name="OpenBackupsButton"
-                Grid.Column="4"
+                Grid.Column="6"
                 Width="105"
                 Height="34"
                 Margin="4,0"
@@ -125,7 +127,7 @@
 
             <ComboBox
                 x:Name="SongLoadoutBox"
-                Grid.Column="5"
+                Grid.Column="7"
                 Height="34"
                 Margin="8,0,4,0"
                 VerticalContentAlignment="Center"
@@ -137,7 +139,7 @@
 
             <Button
                 x:Name="SaveSongLoadoutButton"
-                Grid.Column="6"
+                Grid.Column="8"
                 Width="64"
                 Height="34"
                 Margin="0,0,4,0"
@@ -150,9 +152,41 @@
                 Foreground="#f2f2f2"
                 ToolTip="Save the current per-song Enabled states."/>
 
+            <Button
+                x:Name="ApplySongChangesButton"
+                Grid.Column="3"
+                Width="92"
+                Height="34"
+                Margin="4,0"
+                Click="ApplySongChangesButton_Click"
+                Background="#115F58"
+                BorderBrush="#267d74"
+                Content="Apply"
+                FontFamily="{StaticResource DmmFont}"
+                FontSize="14"
+                Foreground="#f2f2f2"
+                IsEnabled="False"
+                ToolTip="Back up and apply all pending Enabled changes."/>
+
+            <Button
+                x:Name="DiscardSongChangesButton"
+                Grid.Column="4"
+                Width="76"
+                Height="34"
+                Margin="0,0,4,0"
+                Click="DiscardSongChangesButton_Click"
+                Background="#202020"
+                BorderBrush="#424242"
+                Content="Discard"
+                FontFamily="{StaticResource DmmFont}"
+                FontSize="13"
+                Foreground="#f2f2f2"
+                IsEnabled="False"
+                ToolTip="Discard all pending Enabled changes without writing files."/>
+
             <TextBlock
                 x:Name="LoadingTextBlock"
-                Grid.Column="8"
+                Grid.Column="10"
                 VerticalAlignment="Center"
                 FontFamily="{StaticResource DmmFont}"
                 FontSize="15"
@@ -311,8 +345,18 @@
                                 VerticalAlignment="Center"
                                 FontSize="13"
                                 FontWeight="SemiBold"
-                                Foreground="#ff858d"
-                                Text="{Binding ConflictLabel}"/>
+                                Text="{Binding ConflictLabel}">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock">
+                                        <Setter Property="Foreground" Value="#62d7ca"/>
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding HasConflict}" Value="True">
+                                                <Setter Property="Foreground" Value="#ff858d"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
                         </DataTemplate>
                     </DataGridTemplateColumn.CellTemplate>
                 </DataGridTemplateColumn>
