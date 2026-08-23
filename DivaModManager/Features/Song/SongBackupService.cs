@@ -35,6 +35,13 @@ namespace DivaModManager.Features.Song
         public string EncodingName { get; init; } = string.Empty;
         public bool HasByteOrderMark { get; init; }
         public int ChangedLineCount { get; init; }
+        public IReadOnlyList<SongBackupSongState> ResultSongStates { get; init; } = Array.Empty<SongBackupSongState>();
+    }
+
+    public sealed class SongBackupSongState
+    {
+        public uint PvId { get; init; }
+        public bool Enabled { get; init; }
     }
 
     public sealed class SongAutomaticBackupResult
@@ -183,7 +190,8 @@ namespace DivaModManager.Features.Song
             byte[] resultBytes,
             string operation,
             string operationId,
-            int changedLineCount)
+            int changedLineCount,
+            IReadOnlyDictionary<uint, bool>? resultSongStates = null)
         {
             var timestamp = DateTimeOffset.UtcNow;
             var gameDirectory = GetGameDirectory(contribution.ModDirectoryPath);
@@ -221,7 +229,8 @@ namespace DivaModManager.Features.Song
                 changedLineCount,
                 snapshotFileName,
                 timestamp,
-                contribution.PvId);
+                contribution.PvId,
+                resultSongStates);
             File.WriteAllText(manifestPath, JsonSerializer.Serialize(manifest, JsonOptions), new UTF8Encoding(false));
 
             return new SongBackupRecord
@@ -234,16 +243,35 @@ namespace DivaModManager.Features.Song
 
         public IReadOnlyList<SongBackupRecord> FindBackups(string databasePath)
         {
+            var fullDatabasePath = Path.GetFullPath(databasePath);
+            var indexed = FindBackupsForDatabases(new[] { fullDatabasePath });
+            return indexed.TryGetValue(fullDatabasePath, out var backups)
+                ? backups
+                : Array.Empty<SongBackupRecord>();
+        }
+
+        public IReadOnlyDictionary<string, IReadOnlyList<SongBackupRecord>> FindBackupsForDatabases(
+            IEnumerable<string> databasePaths)
+        {
             EnsureBackupRootAndMigrateLegacy();
+            var requestedPaths = databasePaths
+                .Select(Path.GetFullPath)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var result = requestedPaths.ToDictionary(
+                path => path,
+                _ => new List<SongBackupRecord>(),
+                StringComparer.OrdinalIgnoreCase);
+            if (requestedPaths.Count == 0)
+                return result.ToDictionary(pair => pair.Key, pair => (IReadOnlyList<SongBackupRecord>)pair.Value);
+
             var roots = new[] { BackupRoot, LegacyBackupRoot }
                 .Where(Directory.Exists)
                 .Distinct(StringComparer.OrdinalIgnoreCase)
                 .ToList();
             if (roots.Count == 0)
-                return Array.Empty<SongBackupRecord>();
+                return result.ToDictionary(pair => pair.Key, pair => (IReadOnlyList<SongBackupRecord>)pair.Value);
 
-            var fullDatabasePath = Path.GetFullPath(databasePath);
-            var backups = new List<SongBackupRecord>();
             IEnumerable<string> manifests;
             try
             {
@@ -251,7 +279,7 @@ namespace DivaModManager.Features.Song
             }
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
             {
-                return Array.Empty<SongBackupRecord>();
+                return result.ToDictionary(pair => pair.Key, pair => (IReadOnlyList<SongBackupRecord>)pair.Value);
             }
 
             foreach (var manifestPath in manifests)
@@ -261,10 +289,11 @@ namespace DivaModManager.Features.Song
                     if (!TryReadRecord(manifestPath, out var record))
                         continue;
                     var manifest = record.Manifest;
-                    if (manifest == null
-                        || !Path.GetFullPath(manifest.OriginalFilePath).Equals(fullDatabasePath, StringComparison.OrdinalIgnoreCase))
+                    if (manifest == null)
                         continue;
-                    backups.Add(record);
+                    var originalFilePath = Path.GetFullPath(manifest.OriginalFilePath);
+                    if (requestedPaths.Contains(originalFilePath))
+                        result[originalFilePath].Add(record);
                 }
                 catch (Exception exception) when (exception is IOException
                     or UnauthorizedAccessException
@@ -275,9 +304,12 @@ namespace DivaModManager.Features.Song
                 }
             }
 
-            return backups
-                .OrderByDescending(backup => backup.Manifest.TimestampUtc)
-                .ToList();
+            return result.ToDictionary(
+                pair => pair.Key,
+                pair => (IReadOnlyList<SongBackupRecord>)pair.Value
+                    .OrderByDescending(backup => backup.Manifest.TimestampUtc)
+                    .ToList(),
+                StringComparer.OrdinalIgnoreCase);
         }
 
         public static string CalculateSha256(byte[] bytes)
@@ -300,7 +332,8 @@ namespace DivaModManager.Features.Song
             int changedLineCount,
             string snapshotFileName,
             DateTimeOffset timestamp,
-            uint pvId = 0)
+            uint pvId = 0,
+            IReadOnlyDictionary<uint, bool>? resultSongStates = null)
         {
             return new SongBackupManifest
             {
@@ -321,6 +354,16 @@ namespace DivaModManager.Features.Song
                 EncodingName = originalDocument.Encoding.WebName,
                 HasByteOrderMark = originalDocument.HasByteOrderMark,
                 ChangedLineCount = changedLineCount,
+                ResultSongStates = resultSongStates == null
+                    ? Array.Empty<SongBackupSongState>()
+                    : resultSongStates
+                        .OrderBy(state => state.Key)
+                        .Select(state => new SongBackupSongState
+                        {
+                            PvId = state.Key,
+                            Enabled = state.Value,
+                        })
+                        .ToList(),
             };
         }
 

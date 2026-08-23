@@ -166,6 +166,9 @@ namespace DivaModManager.Features.Song
                 + $"{catalog.ActiveMods.Count:N0} active Mods  ·  "
                 + $"{catalog.FilteredMetadataContributionCount:N0} metadata/patch records filtered  ·  "
                 + $"{conflictCount:N0} conflicts"
+                + (catalog.RecoveredBackupContributionCount > 0
+                    ? $"  ·  {catalog.RecoveredBackupContributionCount:N0} recovered from backups"
+                    : string.Empty)
                 + (pendingCount > 0 ? $"  ·  {pendingCount:N0} pending" : string.Empty);
         }
 
@@ -462,7 +465,8 @@ namespace DivaModManager.Features.Song
 
             var confirm = MessageBox.Show(
                 Window.GetWindow(this),
-                $"Restore the latest compatible DivaModManager backup of:\n{contribution.DatabaseRelativePath}\n\n"
+                $"Restore the latest chain-compatible DivaModManager backup of:\n{contribution.DatabaseRelativePath}\n\n"
+                + "If the file history has diverged, the newest complete verified snapshot will be used instead. "
                 + "This restores the whole database snapshot and can affect more than PV "
                 + $"{contribution.PvId}. The current file will be backed up first.",
                 "Restore Song Database",

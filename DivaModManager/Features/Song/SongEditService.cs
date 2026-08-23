@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Text;
 
 #nullable enable
 
@@ -45,13 +46,16 @@ namespace DivaModManager.Features.Song
             var targetRecords = document.Records
                 .Where(record => record.PvId == contribution.PvId)
                 .ToList();
-            if (targetRecords.Count == 0)
-                throw new InvalidOperationException($"PV ID {contribution.PvId} no longer exists in the selected database.");
+            var recoveryRecords = targetRecords.Count == 0 && enabled
+                ? LoadRecoveryRecords(contribution)
+                : Array.Empty<PvDbRecord>();
+            if (targetRecords.Count == 0 && recoveryRecords.Count == 0)
+                throw new InvalidOperationException($"PV ID {contribution.PvId} no longer exists in the selected database or a verified Manager backup.");
 
             var recordsToChange = targetRecords
                 .Where(record => enabled ? record.IsManagerDisabled : !record.IsManagerDisabled)
                 .ToList();
-            if (recordsToChange.Count == 0)
+            if (recordsToChange.Count == 0 && recoveryRecords.Count == 0)
             {
                 return new SongEditResult
                 {
@@ -74,7 +78,10 @@ namespace DivaModManager.Features.Song
             }
 
             EnsureOnlySelectedLinesChanged(document, lineContents, changedIndexes);
-            var resultBytes = document.Encode(lineContents);
+            var recoveryLines = recoveryRecords.Select(record => record.ActiveContent).ToList();
+            var resultBytes = recoveryLines.Count > 0
+                ? document.EncodeWithAppendedLines(lineContents, recoveryLines)
+                : document.Encode(lineContents);
             var temporaryPath = CreateTemporaryPath(contribution.DatabasePath, operationId);
             SongBackupRecord? backup = null;
             try
@@ -88,7 +95,8 @@ namespace DivaModManager.Features.Song
                     resultBytes,
                     enabled ? "EnableSong" : "DisableSong",
                     operationId,
-                    changedIndexes.Count);
+                    changedIndexes.Count + recoveryLines.Count,
+                    new Dictionary<uint, bool> { [contribution.PvId] = enabled });
                 ReplaceWithRollback(
                     temporaryPath,
                     contribution.DatabasePath,
@@ -105,7 +113,7 @@ namespace DivaModManager.Features.Song
             {
                 Changed = true,
                 IsEnabled = enabled,
-                ChangedLineCount = changedIndexes.Count,
+                ChangedLineCount = changedIndexes.Count + recoveryLines.Count,
                 ResultSha256 = SongBackupService.CalculateSha256(resultBytes),
                 Backup = backup,
             };
@@ -123,20 +131,51 @@ namespace DivaModManager.Features.Song
             if (backups.Count == 0)
                 throw new InvalidOperationException("No DivaModManager song backup exists for this database.");
 
-            var sourceBackup = backups.FirstOrDefault(backup =>
-                !backup.Manifest.Operation.Equals(SongBackupOperations.AutomaticBaseline, StringComparison.Ordinal)
-                &&
-                backup.Manifest.ResultSha256.Equals(currentDocument.Sha256, StringComparison.OrdinalIgnoreCase));
-            if (sourceBackup == null)
+            SongBackupRecord? sourceBackup = null;
+            byte[]? snapshotBytes = null;
+            var hasCurrentStateSnapshot = false;
+            foreach (var candidate in backups
+                .OrderBy(backup => GetRestorePreference(backup, currentDocument.Sha256))
+                .ThenByDescending(backup => backup.Manifest.TimestampUtc))
             {
-                throw new InvalidOperationException(
-                    "The database has changed since the available backup was created. Refresh Songs and review the file before restoring; it will not be overwritten automatically.");
+                try
+                {
+                    var candidateBytes = ReadVerifiedSnapshot(candidate);
+                    if (SongBackupService.CalculateSha256(candidateBytes).Equals(
+                        currentDocument.Sha256,
+                        StringComparison.OrdinalIgnoreCase))
+                    {
+                        hasCurrentStateSnapshot = true;
+                        continue;
+                    }
+
+                    snapshotBytes = candidateBytes;
+                    sourceBackup = candidate;
+                    break;
+                }
+                catch (Exception exception) when (exception is IOException
+                    or UnauthorizedAccessException
+                    or InvalidDataException
+                    or DecoderFallbackException)
+                {
+                    // Continue to an older complete snapshot if one backup entry is damaged.
+                }
             }
 
-            var snapshotBytes = File.ReadAllBytes(sourceBackup.SnapshotPath);
+            if (sourceBackup == null || snapshotBytes == null)
+            {
+                if (hasCurrentStateSnapshot)
+                {
+                    return new SongEditResult
+                    {
+                        Changed = false,
+                        ResultSha256 = currentDocument.Sha256,
+                    };
+                }
+                throw new InvalidDataException("No complete DivaModManager snapshot for this database passed integrity validation.");
+            }
+
             var snapshotSha256 = SongBackupService.CalculateSha256(snapshotBytes);
-            if (!snapshotSha256.Equals(sourceBackup.Manifest.OriginalSha256, StringComparison.OrdinalIgnoreCase))
-                throw new InvalidDataException("The selected song backup snapshot failed its SHA-256 check.");
 
             var operationId = Guid.NewGuid().ToString("N");
             var temporaryPath = CreateTemporaryPath(contribution.DatabasePath, operationId);
@@ -198,10 +237,18 @@ namespace DivaModManager.Features.Song
                 var document = PvDbDocument.Load(representative.DatabasePath);
                 EnsureExpectedVersion(representative, document);
                 var targetIds = databaseGroup.Select(contribution => contribution.PvId).ToHashSet();
+                var contributionByPvId = databaseGroup
+                    .GroupBy(contribution => contribution.PvId)
+                    .ToDictionary(group => group.Key, group => group.First());
                 var recordsToChange = document.Records
                     .Where(record => targetIds.Contains(record.PvId) && record.IsManagerDisabled)
                     .ToList();
-                if (recordsToChange.Count == 0)
+                var currentIds = document.Records.Select(record => record.PvId).ToHashSet();
+                var recoveryRecords = targetIds
+                    .Where(pvId => !currentIds.Contains(pvId))
+                    .SelectMany(pvId => LoadRecoveryRecords(contributionByPvId[pvId]))
+                    .ToList();
+                if (recordsToChange.Count == 0 && recoveryRecords.Count == 0)
                     continue;
 
                 var operationId = Guid.NewGuid().ToString("N");
@@ -215,7 +262,10 @@ namespace DivaModManager.Features.Song
                 }
 
                 EnsureOnlySelectedLinesChanged(document, lineContents, changedIndexes);
-                var resultBytes = document.Encode(lineContents);
+                var recoveryLines = recoveryRecords.Select(record => record.ActiveContent).ToList();
+                var resultBytes = recoveryLines.Count > 0
+                    ? document.EncodeWithAppendedLines(lineContents, recoveryLines)
+                    : document.Encode(lineContents);
                 var temporaryPath = CreateTemporaryPath(representative.DatabasePath, operationId);
                 try
                 {
@@ -228,7 +278,8 @@ namespace DivaModManager.Features.Song
                         resultBytes,
                         operation,
                         operationId,
-                        changedIndexes.Count);
+                        changedIndexes.Count + recoveryLines.Count,
+                        targetIds.ToDictionary(pvId => pvId, _ => true));
                     ReplaceWithRollback(
                         temporaryPath,
                         representative.DatabasePath,
@@ -243,7 +294,7 @@ namespace DivaModManager.Features.Song
 
                 databaseCount++;
                 songCount += targetIds.Count;
-                changedLineCount += changedIndexes.Count;
+                changedLineCount += changedIndexes.Count + recoveryLines.Count;
             }
 
             return new SongBatchEditResult
@@ -286,10 +337,18 @@ namespace DivaModManager.Features.Song
                     if (databaseGroup.Any(state => !state.Contribution.DatabaseSha256.Equals(document.Sha256, StringComparison.OrdinalIgnoreCase)))
                         throw new InvalidOperationException("The Songs loadout references inconsistent versions of one database.");
 
-                    var desiredByPvId = databaseGroup.ToDictionary(state => state.Contribution.PvId, state => state.Enabled);
+                    var stateByPvId = databaseGroup.ToDictionary(state => state.Contribution.PvId);
+                    var desiredByPvId = stateByPvId.ToDictionary(pair => pair.Key, pair => pair.Value.Enabled);
                     var targetRecords = document.Records.Where(record => desiredByPvId.ContainsKey(record.PvId)).ToList();
-                    if (targetRecords.Select(record => record.PvId).Distinct().Count() != desiredByPvId.Count)
-                        throw new InvalidOperationException("A song referenced by the loadout no longer exists in its database.");
+                    var currentTargetIds = targetRecords.Select(record => record.PvId).ToHashSet();
+                    var recoveryRecords = new List<PvDbRecord>();
+                    foreach (var desired in desiredByPvId.Where(desired => !currentTargetIds.Contains(desired.Key)))
+                    {
+                        var state = stateByPvId[desired.Key];
+                        if (!desired.Value || !state.Contribution.IsRecoveredFromBackup)
+                            throw new InvalidOperationException("A song referenced by the requested state no longer exists in its database or a verified Manager backup.");
+                        recoveryRecords.AddRange(LoadRecoveryRecords(state.Contribution));
+                    }
 
                     var lineContents = document.Lines.Select(line => line.Content).ToList();
                     var changedIndexes = new HashSet<int>();
@@ -310,7 +369,10 @@ namespace DivaModManager.Features.Song
                     }
 
                     EnsureOnlySelectedLinesChanged(document, lineContents, changedIndexes);
-                    var resultBytes = document.Encode(lineContents);
+                    var recoveryLines = recoveryRecords.Select(record => record.ActiveContent).ToList();
+                    var resultBytes = recoveryLines.Count > 0
+                        ? document.EncodeWithAppendedLines(lineContents, recoveryLines)
+                        : document.Encode(lineContents);
                     var temporaryPath = CreateTemporaryPath(representative.DatabasePath, operationId);
                     File.WriteAllBytes(temporaryPath, resultBytes);
                     try
@@ -323,7 +385,8 @@ namespace DivaModManager.Features.Song
                             resultBytes,
                             operation,
                             operationId,
-                            changedIndexes.Count);
+                            changedIndexes.Count + recoveryLines.Count,
+                            desiredByPvId);
                         prepared.Add(new PreparedDatabaseEdit
                         {
                             TargetPath = representative.DatabasePath,
@@ -332,7 +395,7 @@ namespace DivaModManager.Features.Song
                             ResultSha256 = SongBackupService.CalculateSha256(resultBytes),
                             Backup = backup,
                             SongCount = desiredByPvId.Count,
-                            ChangedLineCount = changedIndexes.Count,
+                            ChangedLineCount = changedIndexes.Count + recoveryLines.Count,
                         });
                     }
                     catch
@@ -388,6 +451,51 @@ namespace DivaModManager.Features.Song
                 foreach (var edit in prepared)
                     TryDeleteTemporaryFile(edit.TemporaryPath);
             }
+        }
+
+        private static int GetRestorePreference(SongBackupRecord backup, string currentSha256)
+        {
+            if (!string.Equals(backup.Manifest.Operation, SongBackupOperations.AutomaticBaseline, StringComparison.Ordinal)
+                && string.Equals(backup.Manifest.ResultSha256, currentSha256, StringComparison.OrdinalIgnoreCase))
+                return 0;
+            return string.Equals(backup.Manifest.Operation, SongBackupOperations.AutomaticBaseline, StringComparison.Ordinal)
+                ? 2
+                : 1;
+        }
+
+        private static byte[] ReadVerifiedSnapshot(SongBackupRecord backup)
+        {
+            var snapshotBytes = File.ReadAllBytes(backup.SnapshotPath);
+            var snapshotSha256 = SongBackupService.CalculateSha256(snapshotBytes);
+            if (!snapshotSha256.Equals(backup.Manifest.OriginalSha256, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException("The selected song backup snapshot failed its SHA-256 check.");
+
+            var snapshotDocument = PvDbDocument.Load(backup.SnapshotPath);
+            if (!snapshotDocument.Sha256.Equals(backup.Manifest.OriginalSha256, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException("The selected song backup document failed its SHA-256 check.");
+            return snapshotBytes;
+        }
+
+        private static IReadOnlyList<PvDbRecord> LoadRecoveryRecords(SongContribution contribution)
+        {
+            if (!contribution.IsRecoveredFromBackup
+                || string.IsNullOrWhiteSpace(contribution.RecoverySnapshotPath)
+                || string.IsNullOrWhiteSpace(contribution.RecoverySnapshotSha256))
+                throw new InvalidOperationException($"PV ID {contribution.PvId} has no verified Manager recovery source.");
+
+            var snapshotBytes = File.ReadAllBytes(contribution.RecoverySnapshotPath);
+            var snapshotSha256 = SongBackupService.CalculateSha256(snapshotBytes);
+            if (!snapshotSha256.Equals(contribution.RecoverySnapshotSha256, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException($"The recovery snapshot for PV ID {contribution.PvId} failed its SHA-256 check.");
+
+            var snapshot = PvDbDocument.Load(contribution.RecoverySnapshotPath);
+            var records = snapshot.Records
+                .Where(record => record.PvId == contribution.PvId)
+                .OrderBy(record => record.LineNumber)
+                .ToList();
+            if (records.Count == 0)
+                throw new InvalidDataException($"PV ID {contribution.PvId} is missing from its recovery snapshot.");
+            return records;
         }
 
         private static void EnsureGameIsStopped()

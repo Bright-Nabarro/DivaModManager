@@ -30,6 +30,7 @@ internal static class Program
             TestAlphabeticalFallback(testRoot);
             TestLosslessEncodingRoundTrips(testRoot);
             TestReversibleEditsAndBackups(gameDirectory);
+            TestBackupCatalogRecovery(testRoot);
             TestStrictSongLoadouts(gameDirectory);
             TestKanaCategories();
             TestMultichannelDownmix();
@@ -320,6 +321,121 @@ internal static class Program
         Equal(1, softwareVolume.Read(volumeSample, 0, 1), "Software volume must preserve the sample count.");
         Near(0.2f, volumeSample[0], 0.00001f,
             "Preview volume must be applied to PCM samples without calling the WinMM output-volume API.");
+    }
+
+    private static void TestBackupCatalogRecovery(string testRoot)
+    {
+        var gameDirectory = Path.Combine(testRoot, "BackupRecoveryGame");
+        var modsDirectory = Path.Combine(gameDirectory, "mods");
+        Directory.CreateDirectory(modsDirectory);
+        File.WriteAllText(
+            Path.Combine(gameDirectory, "config.toml"),
+            "enabled = true\npriority = [\"Recovery Mod\"]\n",
+            new UTF8Encoding(false));
+
+        var database = CreateMod(modsDirectory, "Recovery Mod", enabled: true, new[]
+        {
+            "pv_100.song_name=Recover Me",
+            "pv_100.song_name_reading=りかばーみー",
+            "pv_100.song_file_name=rom/sound/pv_100.ogg",
+            "pv_101.song_name=Keep Me",
+            "pv_101.song_file_name=rom/sound/pv_101.ogg",
+            "unrelated.setting=keep",
+        });
+        CreateResource(database.IncludeRoot, "rom/sound/pv_100.ogg");
+        CreateResource(database.IncludeRoot, "rom/sound/pv_101.ogg");
+
+        var initialCatalog = new SongCatalogService().Load(modsDirectory);
+        var missingContribution = FindContribution(initialCatalog, 100, "Recovery Mod");
+        var originalBytes = File.ReadAllBytes(database.DatabasePath);
+        var originalDocument = PvDbDocument.Load(database.DatabasePath);
+        var removedLineNumbers = originalDocument.Records
+            .Where(record => record.PvId == 100)
+            .Select(record => record.LineNumber)
+            .ToHashSet();
+        var removedLines = originalDocument.Lines
+            .Select(line => removedLineNumbers.Contains(line.LineNumber)
+                ? $"# legacy Manager removed PV 100 line {line.LineNumber}"
+                : line.Content)
+            .ToList();
+        var removedBytes = originalDocument.Encode(removedLines);
+        var backup = new SongBackupService().CreateBackup(
+            missingContribution,
+            originalDocument,
+            originalBytes,
+            removedBytes,
+            "DisableSong",
+            Guid.NewGuid().ToString("N"),
+            removedLineNumbers.Count,
+            new Dictionary<uint, bool> { [100] = false });
+        True(File.Exists(backup.SnapshotPath), "A recovery history entry must contain a complete snapshot.");
+
+        File.WriteAllBytes(database.DatabasePath, removedBytes);
+        File.AppendAllText(database.DatabasePath, "\r\nexternal.setting=preserve", new UTF8Encoding(false));
+        var divergentBytes = File.ReadAllBytes(database.DatabasePath);
+        var divergentSha256 = SongBackupService.CalculateSha256(divergentBytes);
+
+        var recoveredCatalog = new SongCatalogService().Load(modsDirectory);
+        Equal(1, recoveredCatalog.RecoveredBackupContributionCount,
+            "A Manager-disabled PV missing from the current TXT must be rebuilt from backup metadata.");
+        var recoveredContribution = FindContribution(recoveredCatalog, 100, "Recovery Mod");
+        True(recoveredContribution.IsDisabled && recoveredContribution.IsRecoveredFromBackup,
+            "A backup-only song must be visible as an unchecked source.");
+        Equal(divergentSha256, recoveredContribution.DatabaseSha256,
+            "Backup-only sources must still guard writes with the current database SHA-256.");
+
+        var restoreResult = new SongEditService().RestoreLatestDatabaseBackup(
+            FindContribution(recoveredCatalog, 101, "Recovery Mod"));
+        True(restoreResult.Changed, "Whole-database restore must accept a complete snapshot after history divergence.");
+        True(originalBytes.SequenceEqual(File.ReadAllBytes(database.DatabasePath)),
+            "Whole-database restore must recover the complete pre-disable snapshot.");
+        var restoreSafetyBackup = new SongBackupService().FindBackups(database.DatabasePath)
+            .First(record => record.Manifest.Operation == "RestoreDatabase");
+        Equal(divergentSha256, SongBackupService.CalculateSha256(File.ReadAllBytes(restoreSafetyBackup.SnapshotPath)),
+            "Whole-database restore must first preserve the divergent current file as an undo snapshot.");
+
+        File.WriteAllBytes(database.DatabasePath, divergentBytes);
+        var recoveredAgain = new SongCatalogService().Load(modsDirectory);
+        recoveredContribution = FindContribution(recoveredAgain, 100, "Recovery Mod");
+        var applyResult = new SongEditService().ApplyContributionStates(
+            new[]
+            {
+                new SongContributionState
+                {
+                    Contribution = recoveredContribution,
+                    Enabled = true,
+                },
+            },
+            "RegressionRecoverMissingSong");
+        Equal(1, applyResult.SongCount, "Rechecking a backup-only song must restore exactly one PV source.");
+        var restoredDocument = PvDbDocument.Load(database.DatabasePath);
+        Equal(3, restoredDocument.Records.Count(record => record.PvId == 100),
+            "Every backed-up record for the recovered PV must be restored.");
+        False(restoredDocument.Records.Any(record => record.PvId == 100 && record.IsManagerDisabled),
+            "Recovered PV records must be active after Apply.");
+        True(File.ReadAllText(database.DatabasePath).Contains("external.setting=preserve", StringComparison.Ordinal),
+            "Per-song recovery must preserve unrelated external database changes.");
+
+        File.WriteAllBytes(database.DatabasePath, divergentBytes);
+        var restoreAllCatalog = new SongCatalogService().Load(modsDirectory);
+        var restoreAllResult = new SongEditService().RestoreManagerDisabledSongs(
+            new[] { FindContribution(restoreAllCatalog, 100, "Recovery Mod") },
+            "RegressionRestoreBackupOnly");
+        Equal(1, restoreAllResult.SongCount,
+            "Restore Manager-disabled songs must also reinsert a backup-only PV source.");
+        True(File.ReadAllText(database.DatabasePath).Contains("external.setting=preserve", StringComparison.Ordinal),
+            "Restore Manager-disabled songs must preserve unrelated external database changes.");
+
+        var finalCatalog = new SongCatalogService().Load(modsDirectory);
+        Equal(0, finalCatalog.RecoveredBackupContributionCount,
+            "A restored PV must return to the current-database catalog rather than remain backup-only.");
+        False(FindContribution(finalCatalog, 100, "Recovery Mod").IsDisabled,
+            "A restored source must be shown as checked after a fresh scan.");
+        var recoveryManifest = new SongBackupService().FindBackups(database.DatabasePath)
+            .First(record => record.Manifest.Operation == "RegressionRecoverMissingSong")
+            .Manifest;
+        True(recoveryManifest.ResultSongStates.Any(state => state.PvId == 100 && state.Enabled),
+            "New backup manifests must record each affected PV's resulting checkbox state.");
     }
 
     private static void TestKanaCategories()

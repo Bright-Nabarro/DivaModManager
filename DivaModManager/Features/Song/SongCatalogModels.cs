@@ -75,6 +75,9 @@ namespace DivaModManager.Features.Song
         public SongContributionKind Kind { get; init; }
         public bool IsDisabled { get; init; }
         public bool IsPartiallyDisabled { get; init; }
+        public bool IsRecoveredFromBackup { get; init; }
+        public string RecoverySnapshotPath { get; init; } = string.Empty;
+        public string RecoverySnapshotSha256 { get; init; } = string.Empty;
 
         public bool IsEditable => DatabaseKind == SongDatabaseKind.ModPvDb;
         public string Title => GetField("song_name");
@@ -154,5 +157,6 @@ namespace DivaModManager.Features.Song
         public int ScannedDatabaseCount { get; init; }
         public int ParsedContributionCount { get; init; }
         public int FilteredMetadataContributionCount { get; init; }
+        public int RecoveredBackupContributionCount { get; init; }
     }
 }

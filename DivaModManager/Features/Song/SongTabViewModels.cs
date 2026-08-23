@@ -142,13 +142,15 @@ namespace DivaModManager.Features.Song
             ? "This source is read-only because it is not stored in mod_pv_db.txt."
             : Contribution.IsPartiallyDisabled
                 ? "This source is only partially marked. Restore its database backup before editing it again."
+                : Contribution.IsRecoveredFromBackup
+                    ? "This disabled song source was recovered from a verified DivaModManager backup."
                 : IsEnabled ? "Disable this song source." : "Restore this song source.";
         public string Status => HasPendingChange
             ? IsEnabled ? "Pending On" : "Pending Off"
             : Contribution.IsPartiallyDisabled
             ? "Partial"
             : Contribution.IsDisabled
-                ? "Disabled"
+                ? Contribution.IsRecoveredFromBackup ? "Disabled (Backup)" : "Disabled"
                 : "Enabled";
         public int AudioCount => Contribution.Resources.Count(SongListItem.IsExistingAudio);
         public int ChartCount => Contribution.Resources.Count(SongListItem.IsExistingChart);

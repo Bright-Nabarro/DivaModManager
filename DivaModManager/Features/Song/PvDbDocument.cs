@@ -86,6 +86,34 @@ namespace DivaModManager.Features.Song
                 throw new InvalidOperationException("The number of PV DB lines changed during a lossless edit.");
 
             var text = string.Concat(contents.Select((content, index) => content + Lines[index].LineEnding));
+            return EncodeText(text);
+        }
+
+        public byte[] EncodeWithAppendedLines(
+            IEnumerable<string> lineContents,
+            IEnumerable<string> appendedLineContents)
+        {
+            var contents = lineContents.ToList();
+            if (contents.Count != Lines.Count)
+                throw new InvalidOperationException("The number of existing PV DB lines changed during a recovery edit.");
+
+            var appended = appendedLineContents.ToList();
+            if (appended.Count == 0)
+                return Encode(contents);
+
+            var text = string.Concat(contents.Select((content, index) => content + Lines[index].LineEnding));
+            var lineEnding = Lines
+                .Select(line => line.LineEnding)
+                .FirstOrDefault(ending => !string.IsNullOrEmpty(ending))
+                ?? "\r\n";
+            if (text.Length > 0 && !text.EndsWith('\r') && !text.EndsWith('\n'))
+                text += lineEnding;
+            text += string.Join(lineEnding, appended);
+            return EncodeText(text);
+        }
+
+        private byte[] EncodeText(string text)
+        {
             var payload = Encoding.GetBytes(text);
             if (!HasByteOrderMark)
                 return payload;

@@ -30,40 +30,67 @@ namespace DivaModManager.Features.Song
             var parsedContributionCount = 0;
             var filteredMetadataCount = 0;
             var scannedDatabaseCount = 0;
+            var recoveredBackupCount = 0;
+            var scannedDatabases = new List<ScannedDatabase>();
 
-            foreach (var mod in loadResult.Mods)
+            foreach (var database in loadResult.Mods.SelectMany(EffectiveModLoadOrder.EnumerateSongDatabases))
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                foreach (var database in EffectiveModLoadOrder.EnumerateSongDatabases(mod))
+                scannedDatabaseCount++;
+                PvDbDocument document;
+                try
+                {
+                    document = PvDbDocument.Load(database.FilePath);
+                }
+                catch (Exception exception) when (exception is IOException
+                    or UnauthorizedAccessException
+                    or DecoderFallbackException)
+                {
+                    warnings.Add($"Could not read '{database.FilePath}': {exception.Message}");
+                    continue;
+                }
+
+                scannedDatabases.Add(new ScannedDatabase(database, document));
+
+                foreach (var records in document.Records.GroupBy(record => record.PvId))
                 {
                     cancellationToken.ThrowIfCancellationRequested();
-                    scannedDatabaseCount++;
-                    PvDbDocument document;
-                    try
+                    parsedContributionCount++;
+                    var contribution = BuildContribution(database, document, records.ToList());
+                    if (contribution.Kind != SongContributionKind.Song)
                     {
-                        document = PvDbDocument.Load(database.FilePath);
-                    }
-                    catch (Exception exception) when (exception is IOException
-                        or UnauthorizedAccessException
-                        or DecoderFallbackException)
-                    {
-                        warnings.Add($"Could not read '{database.FilePath}': {exception.Message}");
+                        filteredMetadataCount++;
                         continue;
                     }
 
-                    foreach (var records in document.Records.GroupBy(record => record.PvId))
-                    {
-                        cancellationToken.ThrowIfCancellationRequested();
-                        parsedContributionCount++;
-                        var contribution = BuildContribution(database, document, records.ToList());
-                        if (contribution.Kind != SongContributionKind.Song)
-                        {
-                            filteredMetadataCount++;
-                            continue;
-                        }
+                    songContributions.Add(contribution);
+                }
+            }
 
-                        songContributions.Add(contribution);
-                    }
+            IReadOnlyDictionary<string, IReadOnlyList<SongBackupRecord>> backupsByDatabase;
+            try
+            {
+                backupsByDatabase = new SongBackupService().FindBackupsForDatabases(
+                    scannedDatabases.Select(scanned => scanned.Database.FilePath));
+            }
+            catch (Exception exception) when (exception is IOException
+                or UnauthorizedAccessException
+                or ArgumentException
+                or NotSupportedException)
+            {
+                warnings.Add($"Could not read DivaModManager Songs backups: {exception.Message}");
+                backupsByDatabase = new Dictionary<string, IReadOnlyList<SongBackupRecord>>(StringComparer.OrdinalIgnoreCase);
+            }
+            foreach (var scanned in scannedDatabases.Where(scanned => scanned.Database.IsEditable))
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                if (!backupsByDatabase.TryGetValue(scanned.Database.FilePath, out var backups))
+                    continue;
+
+                foreach (var contribution in BuildRecoveredContributions(scanned, backups, warnings, cancellationToken))
+                {
+                    songContributions.Add(contribution);
+                    recoveredBackupCount++;
                 }
             }
 
@@ -90,13 +117,91 @@ namespace DivaModManager.Features.Song
                 ScannedDatabaseCount = scannedDatabaseCount,
                 ParsedContributionCount = parsedContributionCount,
                 FilteredMetadataContributionCount = filteredMetadataCount,
+                RecoveredBackupContributionCount = recoveredBackupCount,
             };
+        }
+
+        private static IReadOnlyList<SongContribution> BuildRecoveredContributions(
+            ScannedDatabase scanned,
+            IReadOnlyList<SongBackupRecord> backups,
+            ICollection<string> warnings,
+            CancellationToken cancellationToken)
+        {
+            var currentPvIds = scanned.Document.Records.Select(record => record.PvId).ToHashSet();
+            var recoveredPvIds = new HashSet<uint>();
+            var contributions = new List<SongContribution>();
+
+            foreach (var backup in backups)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var isExactResult = string.Equals(
+                    backup.Manifest.ResultSha256,
+                    scanned.Document.Sha256,
+                    StringComparison.OrdinalIgnoreCase);
+                var explicitlyDisabledIds = (backup.Manifest.ResultSongStates ?? Array.Empty<SongBackupSongState>())
+                    .Where(state => !state.Enabled && state.PvId > 0)
+                    .Select(state => state.PvId)
+                    .ToHashSet();
+                if (string.Equals(backup.Manifest.Operation, "DisableSong", StringComparison.Ordinal)
+                    && backup.Manifest.PvId > 0)
+                {
+                    explicitlyDisabledIds.Add(backup.Manifest.PvId);
+                }
+
+                if (!isExactResult && explicitlyDisabledIds.Count == 0)
+                    continue;
+
+                PvDbDocument snapshot;
+                try
+                {
+                    var snapshotBytes = File.ReadAllBytes(backup.SnapshotPath);
+                    var snapshotSha256 = SongBackupService.CalculateSha256(snapshotBytes);
+                    if (!snapshotSha256.Equals(backup.Manifest.OriginalSha256, StringComparison.OrdinalIgnoreCase))
+                        throw new InvalidDataException("snapshot SHA-256 does not match its manifest");
+                    snapshot = PvDbDocument.Load(backup.SnapshotPath);
+                    if (!snapshot.Sha256.Equals(backup.Manifest.OriginalSha256, StringComparison.OrdinalIgnoreCase))
+                        throw new InvalidDataException("decoded snapshot SHA-256 does not match its manifest");
+                }
+                catch (Exception exception) when (exception is IOException
+                    or UnauthorizedAccessException
+                    or DecoderFallbackException
+                    or InvalidDataException)
+                {
+                    warnings.Add($"Ignored a damaged Songs backup for '{scanned.Database.FilePath}': {exception.Message}");
+                    continue;
+                }
+
+                foreach (var records in snapshot.Records.GroupBy(record => record.PvId))
+                {
+                    var pvId = records.Key;
+                    if (currentPvIds.Contains(pvId)
+                        || recoveredPvIds.Contains(pvId)
+                        || (!isExactResult && !explicitlyDisabledIds.Contains(pvId)))
+                        continue;
+
+                    var contribution = BuildContribution(
+                        scanned.Database,
+                        snapshot,
+                        records.ToList(),
+                        scanned.Document.Sha256,
+                        backup);
+                    if (contribution.Kind != SongContributionKind.Song)
+                        continue;
+
+                    contributions.Add(contribution);
+                    recoveredPvIds.Add(pvId);
+                }
+            }
+
+            return contributions;
         }
 
         private static SongContribution BuildContribution(
             SongDatabaseFile database,
             PvDbDocument document,
-            IReadOnlyList<PvDbRecord> records)
+            IReadOnlyList<PvDbRecord> records,
+            string? currentDatabaseSha256 = null,
+            SongBackupRecord? recoveryBackup = null)
         {
             var fields = new Dictionary<string, string>(StringComparer.Ordinal);
             foreach (var record in records)
@@ -124,15 +229,19 @@ namespace DivaModManager.Features.Song
                 DatabasePath = database.FilePath,
                 DatabaseRelativePath = database.RelativePath,
                 DatabaseKind = database.Kind,
-                DatabaseSha256 = document.Sha256,
+                DatabaseSha256 = currentDatabaseSha256 ?? document.Sha256,
                 Fields = fields,
                 Records = records,
                 Resources = resources,
                 Variants = BuildVariants(fields, resources),
                 ResourceSizeBytes = GetResourceSize(resources),
                 Kind = isSong ? SongContributionKind.Song : SongContributionKind.MetadataOnly,
-                IsDisabled = disabledRecordCount > 0 && disabledRecordCount == records.Count,
+                IsDisabled = recoveryBackup != null
+                    || (disabledRecordCount > 0 && disabledRecordCount == records.Count),
                 IsPartiallyDisabled = disabledRecordCount > 0 && disabledRecordCount != records.Count,
+                IsRecoveredFromBackup = recoveryBackup != null,
+                RecoverySnapshotPath = recoveryBackup?.SnapshotPath ?? string.Empty,
+                RecoverySnapshotSha256 = recoveryBackup?.Manifest.OriginalSha256 ?? string.Empty,
             };
         }
 
@@ -258,5 +367,7 @@ namespace DivaModManager.Features.Song
         {
             return fields.TryGetValue(key, out var value) ? value : string.Empty;
         }
+
+        private sealed record ScannedDatabase(SongDatabaseFile Database, PvDbDocument Document);
     }
 }

@@ -32,8 +32,10 @@ This fork focuses specifically on improving compatibility with Steam Deck and St
 - 第一次进入 `Songs` 时，会为当前启用 Mod 中尚无备份的歌曲数据库生成完整自动基线；之后启用新的 Mod 时，也会在其配置生效后补齐基线。
 - 所有新备份统一保存在 `config/backup/Songs`，按游戏、Mod、数据库以及 `baseline`/`history` 分层。数据库内容版本以 SHA-256 区分，相同版本不会重复生成自动基线。
 - 每次 `Apply`、Songs Loadout 读取或 Restore 真正写入数据库前，都会先保存完整原始字节和校验清单。`Apply` 和 Songs Loadout 跨多个数据库时会先全部验证和备份，失败时回滚已经替换的文件。
+- Songs 扫描会同时读取当前 PV 数据库和通过 SHA-256 校验的 Manager 历史快照。若某个 PV 已从当前 TXT 中消失，但备份清单确认它曾被 Manager 设为停用，该来源仍会以未勾选的 `Disabled (Backup)` 状态显示；重新勾选并 Apply 时只补回该 PV 的完整记录，不覆盖当前文件中的其他变化。
+- 新生成的历史清单会记录批量操作中每个 PV 提交后的勾选状态，供后续扫描准确区分停用歌曲和普通 Mod 更新。快照损坏或哈希不匹配时不会用于目录重建或恢复。
 - 旧版 `config/SongBackups` 会迁移到新目录下的 `legacy-import`，原有恢复记录仍可读取。
-- `Restore` 菜单可恢复所选数据库、重新启用所选 Mod 中由 Manager 停用的歌曲，或重新启用全部由 Manager 停用的歌曲；`Backups` 可直接打开统一备份目录。
+- `Restore` 菜单可恢复所选数据库、重新启用所选 Mod 中由 Manager 停用的歌曲，或重新启用全部由 Manager 停用的歌曲；`Backups` 可直接打开统一备份目录。整库恢复优先使用与当前文件历史链匹配的快照；历史已分叉时，可在明确确认后改用最新的完整有效快照，并会先把当前文件再备份一份以便撤销。
 
 ### Songs Loadout
 
