@@ -11,6 +11,11 @@ using System.Text.Json;
 
 namespace DivaModManager.Features.Song
 {
+    public static class SongBackupOperations
+    {
+        public const string AutomaticBaseline = "AutomaticBaseline";
+    }
+
     public sealed class SongBackupManifest
     {
         public string OperationId { get; init; } = string.Empty;
@@ -18,8 +23,11 @@ namespace DivaModManager.Features.Song
         public DateTimeOffset TimestampUtc { get; init; }
         public uint PvId { get; init; }
         public string ModName { get; init; } = string.Empty;
+        public string ModDirectoryPath { get; init; } = string.Empty;
+        public string GameDirectoryPath { get; init; } = string.Empty;
         public string OriginalFilePath { get; init; } = string.Empty;
         public string DatabaseRelativePath { get; init; } = string.Empty;
+        public SongDatabaseKind DatabaseKind { get; init; }
         public string SnapshotFileName { get; init; } = string.Empty;
         public string OriginalSha256 { get; init; } = string.Empty;
         public string ResultSha256 { get; init; } = string.Empty;
@@ -27,6 +35,13 @@ namespace DivaModManager.Features.Song
         public string EncodingName { get; init; } = string.Empty;
         public bool HasByteOrderMark { get; init; }
         public int ChangedLineCount { get; init; }
+    }
+
+    public sealed class SongAutomaticBackupResult
+    {
+        public int CreatedCount { get; init; }
+        public int ExistingCount { get; init; }
+        public IReadOnlyList<string> Warnings { get; init; } = Array.Empty<string>();
     }
 
     public sealed class SongBackupRecord
@@ -38,12 +53,96 @@ namespace DivaModManager.Features.Song
 
     public sealed class SongBackupService
     {
+        private static readonly object BackupLock = new();
         private static readonly JsonSerializerOptions JsonOptions = new()
         {
             WriteIndented = true,
         };
 
-        public static string BackupRoot => Path.Combine(ConfigStorage.DirectoryPath, "SongBackups");
+        public static string BackupRoot => Path.Combine(ConfigStorage.DirectoryPath, "backup", "Songs");
+        private static string LegacyBackupRoot => Path.Combine(ConfigStorage.DirectoryPath, "SongBackups");
+
+        public SongAutomaticBackupResult EnsureAutomaticBackups(IEnumerable<EffectiveSongMod> mods)
+        {
+            var createdCount = 0;
+            var existingCount = 0;
+            var warnings = new List<string>();
+
+            foreach (var database in mods.SelectMany(EffectiveModLoadOrder.EnumerateSongDatabases))
+            {
+                try
+                {
+                    if (EnsureAutomaticBackup(database))
+                        createdCount++;
+                    else
+                        existingCount++;
+                }
+                catch (Exception exception) when (exception is IOException
+                    or UnauthorizedAccessException
+                    or InvalidDataException
+                    or ArgumentException
+                    or NotSupportedException)
+                {
+                    warnings.Add($"Could not create the automatic Songs backup for '{database.FilePath}': {exception.Message}");
+                }
+            }
+
+            return new SongAutomaticBackupResult
+            {
+                CreatedCount = createdCount,
+                ExistingCount = existingCount,
+                Warnings = warnings,
+            };
+        }
+
+        private bool EnsureAutomaticBackup(SongDatabaseFile database)
+        {
+            var originalBytes = File.ReadAllBytes(database.FilePath);
+            var document = PvDbDocument.Load(database.FilePath);
+            var originalSha256 = CalculateSha256(originalBytes);
+            if (!document.Sha256.Equals(originalSha256, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException("The database SHA-256 did not match the decoded document.");
+
+            var gameDirectory = GetGameDirectory(database.Mod.DirectoryPath);
+            var backupDirectory = Path.Combine(
+                GetDatabaseBackupRoot(gameDirectory, database.Mod.Name, database.Mod.DirectoryPath, database.FilePath),
+                "baseline",
+                originalSha256);
+            var snapshotFileName = $"{Path.GetFileName(database.FilePath)}.original";
+            var snapshotPath = Path.Combine(backupDirectory, snapshotFileName);
+            var manifestPath = Path.Combine(backupDirectory, "manifest.json");
+
+            lock (BackupLock)
+            {
+                EnsureBackupRootAndMigrateLegacy();
+                if (TryReadRecord(manifestPath, out var existing)
+                    && File.Exists(existing.SnapshotPath)
+                    && existing.Manifest.Operation.Equals(SongBackupOperations.AutomaticBaseline, StringComparison.Ordinal)
+                    && existing.Manifest.OriginalSha256.Equals(originalSha256, StringComparison.OrdinalIgnoreCase)
+                    && CalculateSha256(File.ReadAllBytes(existing.SnapshotPath)).Equals(originalSha256, StringComparison.OrdinalIgnoreCase))
+                    return false;
+
+                Directory.CreateDirectory(backupDirectory);
+                File.WriteAllBytes(snapshotPath, originalBytes);
+                var manifest = CreateManifest(
+                    database.Mod.Name,
+                    database.Mod.DirectoryPath,
+                    gameDirectory,
+                    database.FilePath,
+                    database.RelativePath,
+                    database.Kind,
+                    document,
+                    originalBytes,
+                    originalBytes,
+                    SongBackupOperations.AutomaticBaseline,
+                    $"baseline-{originalSha256[..16]}",
+                    0,
+                    snapshotFileName,
+                    DateTimeOffset.UtcNow);
+                File.WriteAllText(manifestPath, JsonSerializer.Serialize(manifest, JsonOptions), new UTF8Encoding(false));
+                return true;
+            }
+        }
 
         public SongBackupRecord CreateBackup(
             SongContribution contribution,
@@ -55,38 +154,42 @@ namespace DivaModManager.Features.Song
             int changedLineCount)
         {
             var timestamp = DateTimeOffset.UtcNow;
-            var gameDirectory = Directory.GetParent(Directory.GetParent(contribution.ModDirectoryPath)?.FullName ?? string.Empty)?.FullName
-                ?? Directory.GetParent(contribution.ModDirectoryPath)?.FullName
-                ?? contribution.ModDirectoryPath;
+            var gameDirectory = GetGameDirectory(contribution.ModDirectoryPath);
             var backupDirectory = Path.Combine(
-                BackupRoot,
-                GetPathHash(gameDirectory),
-                GetPathHash(contribution.ModDirectoryPath),
+                GetDatabaseBackupRoot(
+                    gameDirectory,
+                    contribution.ModName,
+                    contribution.ModDirectoryPath,
+                    contribution.DatabasePath),
+                "history",
                 $"{timestamp:yyyyMMdd-HHmmssfff}-{operationId}");
-            Directory.CreateDirectory(backupDirectory);
+            lock (BackupLock)
+            {
+                EnsureBackupRootAndMigrateLegacy();
+                Directory.CreateDirectory(backupDirectory);
+            }
 
-            const string snapshotFileName = "mod_pv_db.original";
+            var snapshotFileName = $"{Path.GetFileName(contribution.DatabasePath)}.original";
             var snapshotPath = Path.Combine(backupDirectory, snapshotFileName);
             var manifestPath = Path.Combine(backupDirectory, "manifest.json");
             File.WriteAllBytes(snapshotPath, originalBytes);
 
-            var manifest = new SongBackupManifest
-            {
-                OperationId = operationId,
-                Operation = operation,
-                TimestampUtc = timestamp,
-                PvId = contribution.PvId,
-                ModName = contribution.ModName,
-                OriginalFilePath = Path.GetFullPath(contribution.DatabasePath),
-                DatabaseRelativePath = contribution.DatabaseRelativePath,
-                SnapshotFileName = snapshotFileName,
-                OriginalSha256 = originalDocument.Sha256,
-                ResultSha256 = CalculateSha256(resultBytes),
-                OriginalLength = originalBytes.LongLength,
-                EncodingName = originalDocument.Encoding.WebName,
-                HasByteOrderMark = originalDocument.HasByteOrderMark,
-                ChangedLineCount = changedLineCount,
-            };
+            var manifest = CreateManifest(
+                contribution.ModName,
+                contribution.ModDirectoryPath,
+                gameDirectory,
+                contribution.DatabasePath,
+                contribution.DatabaseRelativePath,
+                contribution.DatabaseKind,
+                originalDocument,
+                originalBytes,
+                resultBytes,
+                operation,
+                operationId,
+                changedLineCount,
+                snapshotFileName,
+                timestamp,
+                contribution.PvId);
             File.WriteAllText(manifestPath, JsonSerializer.Serialize(manifest, JsonOptions), new UTF8Encoding(false));
 
             return new SongBackupRecord
@@ -99,7 +202,12 @@ namespace DivaModManager.Features.Song
 
         public IReadOnlyList<SongBackupRecord> FindBackups(string databasePath)
         {
-            if (!Directory.Exists(BackupRoot))
+            EnsureBackupRootAndMigrateLegacy();
+            var roots = new[] { BackupRoot, LegacyBackupRoot }
+                .Where(Directory.Exists)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+            if (roots.Count == 0)
                 return Array.Empty<SongBackupRecord>();
 
             var fullDatabasePath = Path.GetFullPath(databasePath);
@@ -107,7 +215,7 @@ namespace DivaModManager.Features.Song
             IEnumerable<string> manifests;
             try
             {
-                manifests = Directory.EnumerateFiles(BackupRoot, "manifest.json", SearchOption.AllDirectories).ToList();
+                manifests = roots.SelectMany(root => Directory.EnumerateFiles(root, "manifest.json", SearchOption.AllDirectories)).ToList();
             }
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
             {
@@ -118,26 +226,13 @@ namespace DivaModManager.Features.Song
             {
                 try
                 {
-                    var manifest = JsonSerializer.Deserialize<SongBackupManifest>(File.ReadAllText(manifestPath));
+                    if (!TryReadRecord(manifestPath, out var record))
+                        continue;
+                    var manifest = record.Manifest;
                     if (manifest == null
                         || !Path.GetFullPath(manifest.OriginalFilePath).Equals(fullDatabasePath, StringComparison.OrdinalIgnoreCase))
                         continue;
-
-                    var manifestDirectory = Path.GetDirectoryName(manifestPath) ?? string.Empty;
-                    var snapshotPath = Path.GetFullPath(Path.Combine(manifestDirectory, manifest.SnapshotFileName));
-                    var relativeSnapshotPath = Path.GetRelativePath(manifestDirectory, snapshotPath);
-                    if (Path.IsPathRooted(relativeSnapshotPath)
-                        || relativeSnapshotPath.Equals("..", StringComparison.Ordinal)
-                        || relativeSnapshotPath.StartsWith($"..{Path.DirectorySeparatorChar}", StringComparison.Ordinal)
-                        || !File.Exists(snapshotPath))
-                        continue;
-
-                    backups.Add(new SongBackupRecord
-                    {
-                        Manifest = manifest,
-                        ManifestPath = manifestPath,
-                        SnapshotPath = snapshotPath,
-                    });
+                    backups.Add(record);
                 }
                 catch (Exception exception) when (exception is IOException
                     or UnauthorizedAccessException
@@ -156,6 +251,145 @@ namespace DivaModManager.Features.Song
         public static string CalculateSha256(byte[] bytes)
         {
             return Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
+        }
+
+        private static SongBackupManifest CreateManifest(
+            string modName,
+            string modDirectoryPath,
+            string gameDirectoryPath,
+            string databasePath,
+            string databaseRelativePath,
+            SongDatabaseKind databaseKind,
+            PvDbDocument originalDocument,
+            byte[] originalBytes,
+            byte[] resultBytes,
+            string operation,
+            string operationId,
+            int changedLineCount,
+            string snapshotFileName,
+            DateTimeOffset timestamp,
+            uint pvId = 0)
+        {
+            return new SongBackupManifest
+            {
+                OperationId = operationId,
+                Operation = operation,
+                TimestampUtc = timestamp,
+                PvId = pvId,
+                ModName = modName,
+                ModDirectoryPath = Path.GetFullPath(modDirectoryPath),
+                GameDirectoryPath = Path.GetFullPath(gameDirectoryPath),
+                OriginalFilePath = Path.GetFullPath(databasePath),
+                DatabaseRelativePath = databaseRelativePath,
+                DatabaseKind = databaseKind,
+                SnapshotFileName = snapshotFileName,
+                OriginalSha256 = originalDocument.Sha256,
+                ResultSha256 = CalculateSha256(resultBytes),
+                OriginalLength = originalBytes.LongLength,
+                EncodingName = originalDocument.Encoding.WebName,
+                HasByteOrderMark = originalDocument.HasByteOrderMark,
+                ChangedLineCount = changedLineCount,
+            };
+        }
+
+        private static bool TryReadRecord(string manifestPath, out SongBackupRecord record)
+        {
+            record = new SongBackupRecord();
+            try
+            {
+                var manifest = JsonSerializer.Deserialize<SongBackupManifest>(File.ReadAllText(manifestPath));
+                if (manifest == null)
+                    return false;
+
+                var manifestDirectory = Path.GetDirectoryName(manifestPath) ?? string.Empty;
+                var snapshotPath = Path.GetFullPath(Path.Combine(manifestDirectory, manifest.SnapshotFileName));
+                var relativeSnapshotPath = Path.GetRelativePath(manifestDirectory, snapshotPath);
+                if (Path.IsPathRooted(relativeSnapshotPath)
+                    || relativeSnapshotPath.Equals("..", StringComparison.Ordinal)
+                    || relativeSnapshotPath.StartsWith($"..{Path.DirectorySeparatorChar}", StringComparison.Ordinal)
+                    || !File.Exists(snapshotPath))
+                    return false;
+
+                record = new SongBackupRecord
+                {
+                    Manifest = manifest,
+                    ManifestPath = manifestPath,
+                    SnapshotPath = snapshotPath,
+                };
+                return true;
+            }
+            catch (Exception exception) when (exception is IOException
+                or UnauthorizedAccessException
+                or JsonException
+                or ArgumentException)
+            {
+                return false;
+            }
+        }
+
+        private static string GetDatabaseBackupRoot(
+            string gameDirectory,
+            string modName,
+            string modDirectory,
+            string databasePath)
+        {
+            var safeModName = GetSafePathSegment(modName);
+            var safeDatabaseName = GetSafePathSegment(Path.GetFileName(databasePath));
+            return Path.Combine(
+                BackupRoot,
+                $"game-{GetPathHash(gameDirectory)}",
+                $"{safeModName}-{GetPathHash(modDirectory)}",
+                $"{safeDatabaseName}-{GetPathHash(databasePath)}");
+        }
+
+        private static string GetGameDirectory(string modDirectory)
+        {
+            return Directory.GetParent(Directory.GetParent(modDirectory)?.FullName ?? string.Empty)?.FullName
+                ?? Directory.GetParent(modDirectory)?.FullName
+                ?? modDirectory;
+        }
+
+        private static string GetSafePathSegment(string value)
+        {
+            var invalid = Path.GetInvalidFileNameChars().ToHashSet();
+            var safe = new string(value.Select(character => invalid.Contains(character) ? '_' : character).ToArray()).Trim();
+            return string.IsNullOrWhiteSpace(safe) ? "unknown" : safe;
+        }
+
+        private static void EnsureBackupRootAndMigrateLegacy()
+        {
+            lock (BackupLock)
+            {
+                Directory.CreateDirectory(BackupRoot);
+                if (!Directory.Exists(LegacyBackupRoot))
+                    return;
+
+                var legacyDestination = Path.Combine(BackupRoot, "legacy-import");
+                if (!Directory.Exists(legacyDestination))
+                {
+                    Directory.Move(LegacyBackupRoot, legacyDestination);
+                    return;
+                }
+
+                foreach (var directory in Directory.EnumerateDirectories(LegacyBackupRoot))
+                {
+                    var destination = Path.Combine(legacyDestination, Path.GetFileName(directory));
+                    if (Directory.Exists(destination))
+                        destination = $"{destination}-{Guid.NewGuid():N}";
+                    Directory.Move(directory, destination);
+                }
+
+                foreach (var file in Directory.EnumerateFiles(LegacyBackupRoot))
+                {
+                    var destination = Path.Combine(legacyDestination, Path.GetFileName(file));
+                    if (File.Exists(destination))
+                        destination = $"{destination}-{Guid.NewGuid():N}";
+                    File.Move(file, destination);
+                }
+
+                if (!Directory.EnumerateFileSystemEntries(LegacyBackupRoot).Any())
+                    Directory.Delete(LegacyBackupRoot);
+            }
         }
 
         private static string GetPathHash(string path)

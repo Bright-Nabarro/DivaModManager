@@ -197,6 +197,14 @@ internal static class Program
         var modsDirectory = Path.Combine(gameDirectory, "mods");
         var editService = new SongEditService();
         var originalCatalog = new SongCatalogService().Load(modsDirectory);
+        var automaticBackupResult = new SongBackupService().EnsureAutomaticBackups(originalCatalog.ActiveMods);
+        True(automaticBackupResult.CreatedCount > 0,
+            "Entering Songs must create automatic baseline backups for active song databases.");
+        var secondAutomaticBackupResult = new SongBackupService().EnsureAutomaticBackups(originalCatalog.ActiveMods);
+        Equal(0, secondAutomaticBackupResult.CreatedCount,
+            "Repeating an unchanged Songs scan must not duplicate automatic baseline backups.");
+        True(SongBackupService.BackupRoot.EndsWith(Path.Combine("config", "backup", "Songs"), StringComparison.OrdinalIgnoreCase),
+            "All new Songs backups must live under config/backup/Songs.");
         var originalContribution = FindContribution(originalCatalog, 9, "Song A");
         var databasePath = originalContribution.DatabasePath;
         var originalBytes = File.ReadAllBytes(databasePath);

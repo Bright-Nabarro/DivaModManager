@@ -764,6 +764,21 @@ namespace DivaModManager
             });
 
             await Global.ConfigUpdatesAsync();
+            if (setEnabled)
+            {
+                var enabledModNames = checkMods
+                    .Select(mod => Path.GetFileName(mod.name.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)))
+                    .Where(name => !string.IsNullOrWhiteSpace(name))
+                    .ToHashSet(StringComparer.OrdinalIgnoreCase);
+                var automaticBackupResult = await Task.Run(() =>
+                {
+                    var effectiveMods = EffectiveModLoadOrder.Load(Global.ModsFolder).Mods
+                        .Where(mod => enabledModNames.Contains(mod.Name));
+                    return new SongBackupService().EnsureAutomaticBackups(effectiveMods);
+                });
+                foreach (var warning in automaticBackupResult.Warnings)
+                    Logger.WriteLine(warning, LoggerType.Error);
+            }
             UpdateUIElementsAsync();
             await Dispatcher.InvokeAsync(() => ShowMetadata(checkMod));
         }

@@ -118,6 +118,8 @@ namespace DivaModManager.Features.Song
                 throw new InvalidOperationException("No DivaModManager song backup exists for this database.");
 
             var sourceBackup = backups.FirstOrDefault(backup =>
+                !backup.Manifest.Operation.Equals(SongBackupOperations.AutomaticBaseline, StringComparison.Ordinal)
+                &&
                 backup.Manifest.ResultSha256.Equals(currentDocument.Sha256, StringComparison.OrdinalIgnoreCase));
             if (sourceBackup == null)
             {

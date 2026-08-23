@@ -21,6 +21,7 @@ namespace DivaModManager.Features.Song
     public partial class SongTab : UserControl
     {
         private readonly SongCatalogService catalogService = new();
+        private readonly SongBackupService backupService = new();
         private readonly SongPreviewPlayer previewPlayer = new();
         private readonly DispatcherTimer playbackTimer = new() { Interval = TimeSpan.FromMilliseconds(250) };
         private CancellationTokenSource? scanCancellation;
@@ -60,7 +61,13 @@ namespace DivaModManager.Features.Song
                 if (currentCancellation.IsCancellationRequested)
                     return;
 
-                ApplyCatalog(result);
+                var backupResult = await Task.Run(
+                    () => backupService.EnsureAutomaticBackups(result.ActiveMods),
+                    currentCancellation.Token);
+                if (currentCancellation.IsCancellationRequested)
+                    return;
+
+                ApplyCatalog(result, backupResult);
             }
             catch (OperationCanceledException)
             {
@@ -101,7 +108,7 @@ namespace DivaModManager.Features.Song
             SetScanning(false);
         }
 
-        private void ApplyCatalog(SongCatalogResult result)
+        private void ApplyCatalog(SongCatalogResult result, SongAutomaticBackupResult? backupResult = null)
         {
             ClearPreview();
             catalog = result;
@@ -124,8 +131,10 @@ namespace DivaModManager.Features.Song
             if (conflictCount == 0)
                 ConflictOnlyCheckBox.IsChecked = false;
 
-            ShowWarnings(result.Warnings);
+            ShowWarnings(result.Warnings.Concat(backupResult?.Warnings ?? Array.Empty<string>()).ToList());
             UpdateStatus();
+            if (backupResult?.CreatedCount > 0)
+                StatusTextBlock.Text += $"  ·  {backupResult.CreatedCount:N0} new backups";
         }
 
         private bool FilterSong(object item)
