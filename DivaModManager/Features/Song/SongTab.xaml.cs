@@ -658,9 +658,28 @@ namespace DivaModManager.Features.Song
         private void AudioTrackComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
             var selectedTrack = GetSelectedAudioTrack();
-            if (selectedTrack == null
-                || !previewPlayer.CurrentFilePath.Equals(selectedTrack.FilePath, StringComparison.OrdinalIgnoreCase))
+            try
+            {
+                if (selectedTrack == null)
+                {
+                    previewPlayer.Stop();
+                }
+                else if (!string.IsNullOrWhiteSpace(previewPlayer.CurrentFilePath)
+                    && !previewPlayer.CurrentFilePath.Equals(selectedTrack.FilePath, StringComparison.OrdinalIgnoreCase))
+                {
+                    previewPlayer.SwitchTrackPreservingPosition(selectedTrack.FilePath);
+                }
+            }
+            catch (Exception exception)
+            {
                 previewPlayer.Stop();
+                MessageBox.Show(
+                    Window.GetWindow(this),
+                    exception.Message,
+                    "Audio Preview Failed",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Error);
+            }
 
             UpdateSelectedAudioTrack();
             UpdatePlaybackUi();
@@ -708,7 +727,22 @@ namespace DivaModManager.Features.Song
 
         private void PlaybackPositionSlider_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
         {
+            if (sender is not Slider slider || slider.Maximum <= slider.Minimum)
+                return;
+
             isSeeking = true;
+            slider.CaptureMouse();
+            SetPlaybackSliderFromPointer(slider, e);
+            e.Handled = true;
+        }
+
+        private void PlaybackPositionSlider_PreviewMouseMove(object sender, MouseEventArgs e)
+        {
+            if (!isSeeking || e.LeftButton != MouseButtonState.Pressed || sender is not Slider slider)
+                return;
+
+            SetPlaybackSliderFromPointer(slider, e);
+            e.Handled = true;
         }
 
         private void PlaybackPositionSlider_PreviewMouseLeftButtonUp(object sender, MouseButtonEventArgs e)
@@ -716,9 +750,38 @@ namespace DivaModManager.Features.Song
             if (!isSeeking)
                 return;
 
+            if (sender is Slider slider)
+            {
+                SetPlaybackSliderFromPointer(slider, e);
+                isSeeking = false;
+                slider.ReleaseMouseCapture();
+            }
+            else
+            {
+                isSeeking = false;
+            }
+            previewPlayer.Seek(TimeSpan.FromSeconds(PlaybackPositionSlider.Value));
+            UpdatePlaybackUi();
+            e.Handled = true;
+        }
+
+        private void PlaybackPositionSlider_LostMouseCapture(object sender, MouseEventArgs e)
+        {
+            if (!isSeeking)
+                return;
+
             isSeeking = false;
             previewPlayer.Seek(TimeSpan.FromSeconds(PlaybackPositionSlider.Value));
             UpdatePlaybackUi();
+        }
+
+        private static void SetPlaybackSliderFromPointer(Slider slider, MouseEventArgs e)
+        {
+            if (slider.ActualWidth <= 0 || slider.Maximum <= slider.Minimum)
+                return;
+
+            var fraction = Math.Clamp(e.GetPosition(slider).X / slider.ActualWidth, 0d, 1d);
+            slider.Value = slider.Minimum + ((slider.Maximum - slider.Minimum) * fraction);
         }
 
         private void PlaybackVolumeSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)

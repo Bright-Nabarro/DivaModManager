@@ -190,6 +190,7 @@ namespace DivaModManager.Features.Song
         public string EnglishTitle => Display(Contribution.EnglishTitle);
         public string Reading => Display(Contribution.Reading);
         public string ModName => Contribution.ModName;
+        public string ResourceSize => $"{Contribution.ResourceSizeBytes / (1024d * 1024d):N2} MB";
         public string DatabasePath => Contribution.DatabaseRelativePath;
         public string Music => Display(First(Contribution, "songinfo.music", "songinfo_en.music"));
         public string Lyrics => Display(First(Contribution, "songinfo.lyrics", "songinfo_en.lyrics"));

@@ -129,6 +129,7 @@ namespace DivaModManager.Features.Song
                 Records = records,
                 Resources = resources,
                 Variants = BuildVariants(fields, resources),
+                ResourceSizeBytes = GetResourceSize(resources),
                 Kind = isSong ? SongContributionKind.Song : SongContributionKind.MetadataOnly,
                 IsDisabled = disabledRecordCount > 0 && disabledRecordCount == records.Count,
                 IsPartiallyDisabled = disabledRecordCount > 0 && disabledRecordCount != records.Count,
@@ -174,6 +175,30 @@ namespace DivaModManager.Features.Song
                     };
                 })
                 .ToList();
+        }
+
+        private static long GetResourceSize(IReadOnlyList<SongResourceReference> resources)
+        {
+            long total = 0;
+            foreach (var filePath in resources
+                .Where(resource => resource.Exists && !string.IsNullOrWhiteSpace(resource.FullPath))
+                .Select(resource => resource.FullPath)
+                .Distinct(StringComparer.OrdinalIgnoreCase))
+            {
+                try
+                {
+                    total = checked(total + new FileInfo(filePath).Length);
+                }
+                catch (Exception exception) when (exception is IOException
+                    or UnauthorizedAccessException
+                    or OverflowException
+                    or NotSupportedException)
+                {
+                    // Size is supplementary preview information and must not hide a valid song.
+                }
+            }
+
+            return total;
         }
 
         private static bool IsPrimaryDefinitionKey(string key)

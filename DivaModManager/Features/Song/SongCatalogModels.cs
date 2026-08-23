@@ -71,6 +71,7 @@ namespace DivaModManager.Features.Song
         public IReadOnlyList<PvDbRecord> Records { get; init; } = Array.Empty<PvDbRecord>();
         public IReadOnlyList<SongResourceReference> Resources { get; init; } = Array.Empty<SongResourceReference>();
         public IReadOnlyList<SongVariant> Variants { get; init; } = Array.Empty<SongVariant>();
+        public long ResourceSizeBytes { get; init; }
         public SongContributionKind Kind { get; init; }
         public bool IsDisabled { get; init; }
         public bool IsPartiallyDisabled { get; init; }

@@ -524,6 +524,8 @@
 
                         <TextBlock Style="{StaticResource PreviewLabelStyle}" Text="Mod source"/>
                         <TextBlock Style="{StaticResource PreviewValueStyle}" Text="{Binding ModName}"/>
+                        <TextBlock Style="{StaticResource PreviewLabelStyle}" Text="Song size"/>
+                        <TextBlock Style="{StaticResource PreviewValueStyle}" Text="{Binding ResourceSize}"/>
                         <TextBlock Style="{StaticResource PreviewLabelStyle}" Text="Performers / stage characters"/>
                         <TextBlock Style="{StaticResource PreviewValueStyle}" Text="{Binding Performers}"/>
                         <TextBlock Style="{StaticResource PreviewLabelStyle}" Text="Vocal versions"/>
@@ -580,9 +582,11 @@
                             x:Name="PlaybackPositionSlider"
                             Height="24"
                             Margin="0,8,0,0"
+                            LostMouseCapture="PlaybackPositionSlider_LostMouseCapture"
                             Minimum="0"
                             PreviewMouseLeftButtonDown="PlaybackPositionSlider_PreviewMouseLeftButtonDown"
-                            PreviewMouseLeftButtonUp="PlaybackPositionSlider_PreviewMouseLeftButtonUp"/>
+                            PreviewMouseLeftButtonUp="PlaybackPositionSlider_PreviewMouseLeftButtonUp"
+                            PreviewMouseMove="PlaybackPositionSlider_PreviewMouseMove"/>
                         <TextBlock
                             x:Name="PlaybackTimeTextBlock"
                             HorizontalAlignment="Right"

@@ -1,6 +1,7 @@
 using DivaModManager;
 using DivaModManager.Features.Song;
 using NAudio.Wave;
+using NAudio.Wave.SampleProviders;
 using System.Diagnostics;
 using System.Text;
 
@@ -155,6 +156,8 @@ internal static class Program
         var pv9 = Single(result.Songs, song => song.PvId == 9, "PV 9 must exist.");
         False(SongConflictService.Analyze(pv9).HasConflict, "A single source must not be marked as a conflict.");
         Equal("Song A", pv9.ModSources, "A single song row must expose its Mod source.");
+        Equal(3L, pv9.EffectiveContribution!.ResourceSizeBytes,
+            "Song size must sum the existing unpacking-free core resources.");
     }
 
     private static void TestAlphabeticalFallback(string testRoot)
@@ -306,6 +309,16 @@ internal static class Program
         Equal(2, mono.Read(stereo, 0, stereo.Length), "One mono frame must produce one stereo frame.");
         Near(0.25f, stereo[0], 0.00001f, "Mono must be copied to the left channel.");
         Near(0.25f, stereo[1], 0.00001f, "Mono must be copied to the right channel.");
+
+        var softwareVolume = new VolumeSampleProvider(
+            new ArraySampleProvider(48000, 1, new[] { 0.5f }))
+        {
+            Volume = 0.4f,
+        };
+        var volumeSample = new float[1];
+        Equal(1, softwareVolume.Read(volumeSample, 0, 1), "Software volume must preserve the sample count.");
+        Near(0.2f, volumeSample[0], 0.00001f,
+            "Preview volume must be applied to PCM samples without calling the WinMM output-volume API.");
     }
 
     private static void TestStrictSongLoadouts(string gameDirectory)

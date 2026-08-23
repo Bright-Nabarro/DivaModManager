@@ -1,5 +1,6 @@
 using NAudio.Vorbis;
 using NAudio.Wave;
+using NAudio.Wave.SampleProviders;
 using System;
 using System.IO;
 
@@ -12,6 +13,7 @@ namespace DivaModManager.Features.Song
         private readonly object syncRoot = new();
         private IWavePlayer? outputDevice;
         private WaveStream? audioReader;
+        private VolumeSampleProvider? volumeProvider;
         private float volume = 0.8f;
 
         public event EventHandler? PlaybackStateChanged;
@@ -54,8 +56,8 @@ namespace DivaModManager.Features.Song
                 lock (syncRoot)
                 {
                     volume = Math.Clamp(value, 0f, 1f);
-                    if (outputDevice != null)
-                        outputDevice.Volume = volume;
+                    if (volumeProvider != null)
+                        volumeProvider.Volume = volume;
                 }
             }
         }
@@ -104,6 +106,29 @@ namespace DivaModManager.Features.Song
             PlaybackStateChanged?.Invoke(this, EventArgs.Empty);
         }
 
+        public void SwitchTrackPreservingPosition(string filePath)
+        {
+            if (string.IsNullOrWhiteSpace(filePath) || !File.Exists(filePath))
+                throw new FileNotFoundException("The selected preview audio file was not found.", filePath);
+
+            lock (syncRoot)
+            {
+                filePath = Path.GetFullPath(filePath);
+                if (CurrentFilePath.Equals(filePath, StringComparison.OrdinalIgnoreCase))
+                    return;
+
+                var position = audioReader?.CurrentTime ?? TimeSpan.Zero;
+                var wasPlaying = outputDevice?.PlaybackState == PlaybackState.Playing;
+                Load(filePath);
+                var seconds = Math.Clamp(position.TotalSeconds, 0, audioReader!.TotalTime.TotalSeconds);
+                audioReader.CurrentTime = TimeSpan.FromSeconds(seconds);
+                if (wasPlaying)
+                    outputDevice!.Play();
+            }
+
+            PlaybackStateChanged?.Invoke(this, EventArgs.Empty);
+        }
+
         public void Seek(TimeSpan position)
         {
             lock (syncRoot)
@@ -135,10 +160,13 @@ namespace DivaModManager.Features.Song
             {
                 DesiredLatency = 200,
                 NumberOfBuffers = 3,
-                Volume = volume,
             };
             outputDevice.PlaybackStopped += OutputDevice_PlaybackStopped;
-            outputDevice.Init(new MultiChannelToStereoSampleProvider(audioReader.ToSampleProvider()));
+            volumeProvider = new VolumeSampleProvider(new MultiChannelToStereoSampleProvider(audioReader.ToSampleProvider()))
+            {
+                Volume = volume,
+            };
+            outputDevice.Init(volumeProvider);
             CurrentFilePath = filePath;
         }
 
@@ -161,6 +189,7 @@ namespace DivaModManager.Features.Song
 
             audioReader?.Dispose();
             audioReader = null;
+            volumeProvider = null;
             CurrentFilePath = string.Empty;
         }
     }
