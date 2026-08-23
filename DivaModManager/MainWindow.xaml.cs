@@ -317,6 +317,16 @@ namespace DivaModManager
             string ParamInfo = $"id:{Thread.CurrentThread.ManagedThreadId}";
             Logger.WriteLine(string.Join(" ", MeInfo, $"Start."), LoggerType.Debug, param: ParamInfo);
 
+            if (Global.IsWine)
+            {
+                GongSolutions.Wpf.DragDrop.DragDrop.SetShowAlwaysDropTargetAdorner(ModGrid, false);
+                GongSolutions.Wpf.DragDrop.DragDrop.SetUseDefaultDragAdorner(ModGrid, false);
+
+                // The blur effect invalidates an expanded area outside the image and
+                // can corrupt neighbouring controls under Wine/gamescope.
+                PreviewBG.Effect = null;
+            }
+
             await App.Current.Dispatcher.InvokeAsync(() => OnFirstOpenAsync());
             if (!Global.IsWine && Global.ConfigToml.DivaModManagerUpdateCheck)
             {
@@ -709,22 +719,14 @@ namespace DivaModManager
             }
         }
 
-        private void EnabledColumn_OnChecked(object sender, RoutedEventArgs e)
+        private void EnabledColumn_OnClick(object sender, RoutedEventArgs e)
         {
-            if (sender is DataGridCell checkBox && checkBox.IsKeyboardFocusWithin)
+            if (sender is CheckBox checkBox && checkBox.DataContext is Mod mod)
             {
-                var checkCell = e.Source as CheckBox;
-                var mod = checkCell.DataContext as Mod;
-                CheckedCommon(mod, true);
-            }
-        }
-        private void EnabledColumn_OnUnchecked(object sender, RoutedEventArgs e)
-        {
-            if (sender is DataGridCell checkBox && checkBox.IsKeyboardFocusWithin)
-            {
-                var checkCell = e.Source as CheckBox;
-                var mod = checkCell.DataContext as Mod;
-                CheckedCommon(mod, false);
+                if (!ModGrid.SelectedItems.Contains(mod))
+                    ModGrid.SelectedItem = mod;
+
+                CheckedCommon(mod, checkBox.IsChecked == true);
             }
         }
 

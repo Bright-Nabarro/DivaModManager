@@ -14,6 +14,8 @@ using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Threading;
 using System.Windows;
+using System.Windows.Interop;
+using System.Windows.Media;
 using System.Windows.Threading;
 
 namespace DivaModManager
@@ -76,11 +78,11 @@ namespace DivaModManager
             }
             if (Global.IsWine)
             {
-                var ret = WindowHelper.MessageBoxOpen(78);
-                if (ret == MessageBoxResult.Cancel)
-                {
-                    Environment.Exit(0);
-                }
+                // WPF's hardware-accelerated composition can leave stale or misplaced
+                // surfaces under Wine/gamescope while scrolling or dragging a thumb.
+                // Select software rendering before the main window is created.
+                RenderOptions.ProcessRenderMode = RenderMode.SoftwareOnly;
+                Logger.WriteLine("WPF software rendering enabled for Wine compatibility.", LoggerType.Info);
             }
 
             ConfigJson.InitConfig();
