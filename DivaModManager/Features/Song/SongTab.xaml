@@ -156,12 +156,14 @@
             Grid.Row="2"
             Grid.Column="0"
             Margin="10,0,5,10"
-            AlternatingRowBackground="#272727"
+            AlternatingRowBackground="#2A2A2A"
             AutoGenerateColumns="False"
             Background="#202020"
             BorderBrush="#424242"
             CanUserAddRows="False"
             CanUserDeleteRows="False"
+            CanUserReorderColumns="True"
+            CanUserResizeRows="False"
             EnableColumnVirtualization="True"
             EnableRowVirtualization="True"
             FontFamily="{StaticResource DmmFont}"
@@ -173,48 +175,63 @@
             IsReadOnly="True"
             RowBackground="#202020"
             SelectionMode="Single"
+            SelectionUnit="FullRow"
             SelectionChanged="SongGrid_SelectionChanged"
             VerticalScrollBarVisibility="Auto"
+            ScrollViewer.CanContentScroll="True"
             VirtualizingPanel.IsVirtualizing="True"
-            VirtualizingPanel.VirtualizationMode="Recycling">
+            VirtualizingPanel.VirtualizationMode="Standard"
+            VirtualizingPanel.ScrollUnit="Pixel">
             <DataGrid.Resources>
                 <SolidColorBrush x:Key="{x:Static SystemColors.InactiveSelectionHighlightBrushKey}" Color="#115F58"/>
                 <SolidColorBrush x:Key="{x:Static SystemColors.InactiveSelectionHighlightTextBrushKey}" Color="#f2f2f2"/>
                 <SolidColorBrush x:Key="{x:Static SystemColors.HighlightBrushKey}" Color="#115F58"/>
+                <SolidColorBrush x:Key="{x:Static SystemColors.HighlightTextBrushKey}" Color="#f2f2f2"/>
             </DataGrid.Resources>
             <DataGrid.ColumnHeaderStyle>
                 <Style TargetType="{x:Type DataGridColumnHeader}">
-                    <Setter Property="Height" Value="30"/>
-                    <Setter Property="Padding" Value="6,0"/>
+                    <Setter Property="Height" Value="16"/>
                     <Setter Property="Background" Value="#303030"/>
                     <Setter Property="Foreground" Value="#f2f2f2"/>
-                    <Setter Property="FontSize" Value="14"/>
+                    <Setter Property="FontSize" Value="15"/>
                     <Setter Property="FontWeight" Value="Medium"/>
                 </Style>
             </DataGrid.ColumnHeaderStyle>
             <DataGrid.CellStyle>
                 <Style TargetType="{x:Type DataGridCell}">
-                    <Setter Property="Padding" Value="5,2"/>
-                    <Setter Property="BorderBrush" Value="#111111"/>
-                    <Setter Property="BorderThickness" Value="0,0,1,0"/>
+                    <Setter Property="BorderBrush" Value="Black"/>
+                    <Setter Property="BorderThickness" Value="1,0,1,0"/>
                     <Setter Property="Background" Value="Transparent"/>
                     <Setter Property="ToolTip" Value="Select the row to show its Mod sources on the right."/>
+                    <Style.Triggers>
+                        <DataTrigger
+                            Binding="{Binding IsSelected, RelativeSource={RelativeSource AncestorType={x:Type DataGridRow}}}"
+                            Value="True">
+                            <Setter Property="Background" Value="#115F58"/>
+                            <Setter Property="Foreground" Value="#f2f2f2"/>
+                        </DataTrigger>
+                    </Style.Triggers>
                 </Style>
             </DataGrid.CellStyle>
             <DataGrid.RowStyle>
                 <Style TargetType="{x:Type DataGridRow}">
-                    <Setter Property="MinHeight" Value="30"/>
                     <Style.Triggers>
                         <DataTrigger Binding="{Binding HasConflict}" Value="True">
                             <Setter Property="Background" Value="#4A2024"/>
                             <Setter Property="BorderBrush" Value="#D45D66"/>
                             <Setter Property="BorderThickness" Value="2,0,0,0"/>
                         </DataTrigger>
+                        <Trigger Property="IsSelected" Value="True">
+                            <Setter Property="Background" Value="#115F58"/>
+                            <Setter Property="Foreground" Value="#f2f2f2"/>
+                            <Setter Property="BorderBrush" Value="#197A70"/>
+                            <Setter Property="BorderThickness" Value="2,0,0,0"/>
+                        </Trigger>
                     </Style.Triggers>
                 </Style>
             </DataGrid.RowStyle>
             <DataGrid.Columns>
-                <DataGridTemplateColumn Width="74" CanUserSort="False" Header="Enabled">
+                <DataGridTemplateColumn Width="58" CanUserResize="False" CanUserSort="False" Header="Enabled" IsReadOnly="False">
                     <DataGridTemplateColumn.CellTemplate>
                         <DataTemplate>
                             <CheckBox
@@ -248,7 +265,7 @@
                     Width="2*"
                     MinWidth="220"
                     Binding="{Binding Title}"
-                    Header="Song"
+                    Header="Name"
                     SortMemberPath="Title"/>
                 <DataGridTextColumn
                     Width="2*"
@@ -346,13 +363,17 @@
                                                 IsChecked="{Binding IsEnabled, Mode=OneWay}"
                                                 IsEnabled="{Binding CanEdit}"
                                                 ToolTip="{Binding EditToolTip}"/>
-                                            <TextBlock
-                                                Grid.Column="1"
-                                                VerticalAlignment="Center"
-                                                FontSize="12"
-                                                FontWeight="SemiBold"
-                                                Foreground="#62d7ca"
-                                                Text="{Binding Status}"/>
+                                            <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                                <TextBlock
+                                                    FontSize="12"
+                                                    FontWeight="SemiBold"
+                                                    Foreground="#62d7ca"
+                                                    Text="{Binding Status}"/>
+                                                <TextBlock
+                                                    FontSize="9"
+                                                    Foreground="#a9e9e2"
+                                                    Text="{Binding EffectiveLabel}"/>
+                                            </StackPanel>
                                             <TextBlock
                                                 Grid.Column="2"
                                                 Margin="4,0"

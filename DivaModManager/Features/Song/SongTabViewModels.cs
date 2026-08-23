@@ -97,6 +97,7 @@ namespace DivaModManager.Features.Song
         };
         public bool IsEffective { get; }
         public bool IsEnabled => !Contribution.IsDisabled;
+        public string EffectiveLabel => IsEffective && IsEnabled ? "Effective" : string.Empty;
         public bool CanEdit => Contribution.IsEditable && !Contribution.IsPartiallyDisabled;
         public string EditToolTip => !Contribution.IsEditable
             ? "This source is read-only because it is not stored in mod_pv_db.txt."
@@ -107,7 +108,7 @@ namespace DivaModManager.Features.Song
             ? "Partial"
             : Contribution.IsDisabled
                 ? "Disabled"
-                : IsEffective ? "Effective" : "Loaded";
+                : "Enabled";
         public int AudioCount => Contribution.Resources.Count(SongListItem.IsExistingAudio);
         public int ChartCount => Contribution.Resources.Count(SongListItem.IsExistingChart);
         public int VideoCount => Contribution.Resources.Count(resource => resource.Exists && resource.Key == "movie_file_name");
