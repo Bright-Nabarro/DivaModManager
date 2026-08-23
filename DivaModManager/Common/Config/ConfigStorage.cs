@@ -7,7 +7,7 @@ namespace DivaModManager.Common.Config
 {
     internal static class ConfigStorage
     {
-        public static readonly string DirectoryPath = Path.Combine(Global.assemblyLocation, "config");
+        public static string DirectoryPath => Path.Combine(Global.assemblyLocation, "config");
 
         public static string GetPath(string fileName)
         {

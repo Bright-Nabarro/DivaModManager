@@ -85,6 +85,7 @@ namespace DivaModManager.Features.Song
             {
                 Songs = songs,
                 ActiveMods = loadResult.Mods,
+                EnabledModNames = loadResult.EnabledModNames,
                 Warnings = warnings,
                 ScannedDatabaseCount = scannedDatabaseCount,
                 ParsedContributionCount = parsedContributionCount,

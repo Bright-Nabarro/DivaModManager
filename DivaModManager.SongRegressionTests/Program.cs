@@ -29,6 +29,7 @@ internal static class Program
             TestAlphabeticalFallback(testRoot);
             TestLosslessEncodingRoundTrips(testRoot);
             TestReversibleEditsAndBackups(gameDirectory);
+            TestStrictSongLoadouts(gameDirectory);
             TestMultichannelDownmix();
 
             Console.WriteLine($"PASS: {assertionCount} song regression assertions.");
@@ -76,7 +77,7 @@ internal static class Program
         Directory.CreateDirectory(modsDirectory);
         File.WriteAllText(
             Path.Combine(gameDirectory, "config.toml"),
-            "enabled = true\npriority = [\"Song B\", \"Song A\", \"Localization\", \"Movie Patch\", \"Disabled\"]\n",
+            "enabled = true\npriority = [\"Song B\", \"Song A\", \"Localization\", \"Movie Patch\", \"Utility\", \"Disabled\"]\n",
             new UTF8Encoding(false));
 
         var songADatabase = CreateMod(modsDirectory, "Song A", enabled: true, new[]
@@ -116,6 +117,13 @@ internal static class Program
         });
         CreateResource(disabledDatabase.IncludeRoot, "rom/sound/pv_010.ogg");
 
+        var utilityDirectory = Path.Combine(modsDirectory, "Utility");
+        Directory.CreateDirectory(utilityDirectory);
+        File.WriteAllText(
+            Path.Combine(utilityDirectory, "config.toml"),
+            "enabled = true\ninclude = []\n",
+            new UTF8Encoding(false));
+
         var omittedDatabase = CreateMod(modsDirectory, "Omitted From Priority", enabled: true, new[]
         {
             "pv_11.song_name=Omitted song",
@@ -126,6 +134,8 @@ internal static class Program
         var result = new SongCatalogService().Load(modsDirectory);
         SequenceEqual(new[] { "Song B", "Song A", "Localization", "Movie Patch" }, result.ActiveMods.Select(mod => mod.Name),
             "DML priority and per-Mod enabled state must define the effective Mod set.");
+        SequenceEqual(new[] { "Song B", "Song A", "Localization", "Movie Patch", "Utility" }, result.EnabledModNames,
+            "The loadout signature must include every enabled Mod in exact DML order, even if it contributes no song files.");
         Equal(4, result.ScannedDatabaseCount, "Only effective Mods should be scanned.");
         Equal(5, result.ParsedContributionCount, "Every PV group in effective databases should be classified.");
         Equal(2, result.FilteredMetadataContributionCount,
@@ -284,6 +294,34 @@ internal static class Program
         Equal(2, mono.Read(stereo, 0, stereo.Length), "One mono frame must produce one stereo frame.");
         Near(0.25f, stereo[0], 0.00001f, "Mono must be copied to the left channel.");
         Near(0.25f, stereo[1], 0.00001f, "Mono must be copied to the right channel.");
+    }
+
+    private static void TestStrictSongLoadouts(string gameDirectory)
+    {
+        var modsDirectory = Path.Combine(gameDirectory, "mods");
+        var service = new SongLoadoutService();
+        var originalCatalog = new SongCatalogService().Load(modsDirectory);
+        var saved = service.Save("Regression Songs", originalCatalog);
+        True(File.Exists(saved.FilePath), "A Songs loadout must be saved as a readable file.");
+        True(service.GetLoadouts().Any(loadout => loadout.Name == "Regression Songs"),
+            "Saved Songs loadouts must be discoverable after restart.");
+
+        var editService = new SongEditService();
+        _ = editService.SetContributionEnabled(FindContribution(originalCatalog, 9, "Song A"), enabled: false);
+        var applyResult = service.Apply(saved, modsDirectory);
+        True(applyResult.ChangedDatabaseCount == 1 && applyResult.ChangedSongCount == 1,
+            "Loading a Songs loadout must restore its per-song source state.");
+        False(FindContribution(new SongCatalogService().Load(modsDirectory), 9, "Song A").IsDisabled,
+            "The loaded song state must be observable in a fresh scan.");
+
+        var songAConfig = Path.Combine(modsDirectory, "Song A", "config.toml");
+        var originalConfig = File.ReadAllText(songAConfig);
+        File.WriteAllText(songAConfig, originalConfig.Replace("enabled = true", "enabled = false"), new UTF8Encoding(false));
+        Throws<InvalidOperationException>(
+            () => service.Apply(saved, modsDirectory),
+            exception => exception.Message.Contains("enabled Mods do not exactly match", StringComparison.Ordinal),
+            "A Songs loadout must be refused before editing when enabled Mods differ.");
+        File.WriteAllText(songAConfig, originalConfig, new UTF8Encoding(false));
     }
 
     private static FixtureDatabase CreateMod(

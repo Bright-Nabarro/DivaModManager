@@ -22,6 +22,7 @@ namespace DivaModManager.Features.Song
     {
         private readonly SongCatalogService catalogService = new();
         private readonly SongBackupService backupService = new();
+        private readonly SongLoadoutService loadoutService = new();
         private readonly SongPreviewPlayer previewPlayer = new();
         private readonly DispatcherTimer playbackTimer = new() { Interval = TimeSpan.FromMilliseconds(250) };
         private CancellationTokenSource? scanCancellation;
@@ -31,6 +32,7 @@ namespace DivaModManager.Features.Song
         private bool isScanning;
         private bool isEditing;
         private bool isSeeking;
+        private bool isUpdatingLoadouts;
 
         public SongTab()
         {
@@ -100,6 +102,10 @@ namespace DivaModManager.Features.Song
             songItems = Array.Empty<SongListItem>();
             songView = null;
             SongGrid.ItemsSource = null;
+            isUpdatingLoadouts = true;
+            SongLoadoutBox.ItemsSource = null;
+            SongLoadoutBox.Text = string.Empty;
+            isUpdatingLoadouts = false;
             ConflictOnlyCheckBox.IsChecked = false;
             ConflictOnlyCheckBox.IsEnabled = false;
             WarningBorder.Visibility = Visibility.Collapsed;
@@ -135,6 +141,7 @@ namespace DivaModManager.Features.Song
             UpdateStatus();
             if (backupResult?.CreatedCount > 0)
                 StatusTextBlock.Text += $"  ·  {backupResult.CreatedCount:N0} new backups";
+            RefreshLoadoutItems();
         }
 
         private bool FilterSong(object item)
@@ -203,7 +210,101 @@ namespace DivaModManager.Features.Song
             RestoreDatabaseButton.IsEnabled = !busy
                 && (GetSelectedContribution()?.IsEditable == true || HasManagerDisabledSongs());
             OpenBackupsButton.IsEnabled = !busy;
+            SongLoadoutBox.IsEnabled = !busy && catalog != null;
+            SaveSongLoadoutButton.IsEnabled = !busy && catalog != null;
             SongGrid.IsEnabled = !busy;
+        }
+
+        private void RefreshLoadoutItems(string? selectedName = null)
+        {
+            isUpdatingLoadouts = true;
+            try
+            {
+                var typedName = selectedName ?? SongLoadoutBox.Text;
+                var loadouts = loadoutService.GetLoadouts();
+                SongLoadoutBox.ItemsSource = loadouts;
+                SongLoadoutBox.SelectedItem = loadouts.FirstOrDefault(loadout =>
+                    loadout.Name.Equals(typedName, StringComparison.OrdinalIgnoreCase));
+                SongLoadoutBox.Text = typedName;
+            }
+            finally
+            {
+                isUpdatingLoadouts = false;
+            }
+        }
+
+        private async void SaveSongLoadoutButton_Click(object sender, RoutedEventArgs e)
+        {
+            if (catalog == null || isScanning || isEditing)
+                return;
+
+            var name = SongLoadoutBox.Text.Trim();
+            var existing = loadoutService.GetLoadouts().FirstOrDefault(loadout =>
+                loadout.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
+            if (existing != null)
+            {
+                var confirm = MessageBox.Show(
+                    Window.GetWindow(this),
+                    $"Replace the existing Songs loadout '{existing.Name}'?",
+                    "Save Songs Loadout",
+                    MessageBoxButton.OKCancel,
+                    MessageBoxImage.Warning);
+                if (confirm != MessageBoxResult.OK)
+                    return;
+            }
+
+            SetEditing(true, $"Saving Songs loadout '{name}'...");
+            try
+            {
+                var saved = await Task.Run(() => loadoutService.Save(name, catalog, overwrite: existing != null));
+                SetEditing(false);
+                RefreshLoadoutItems(saved.Name);
+                UpdateStatus();
+                StatusTextBlock.Text += $"  ·  saved '{saved.Name}'";
+            }
+            catch (Exception exception)
+            {
+                SetEditing(false);
+                MessageBox.Show(
+                    Window.GetWindow(this),
+                    exception.Message,
+                    "Save Songs Loadout Failed",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Error);
+                UpdateStatus();
+            }
+        }
+
+        private async void SongLoadoutBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (isUpdatingLoadouts
+                || isScanning
+                || isEditing
+                || SongLoadoutBox.SelectedItem is not SongLoadoutInfo selected)
+                return;
+
+            SetEditing(true, $"Checking Songs loadout '{selected.Name}'...");
+            try
+            {
+                var result = await Task.Run(() => loadoutService.Apply(selected, Global.ModsFolder));
+                SetEditing(false);
+                catalog = null;
+                await RefreshAsync(force: true);
+                StatusTextBlock.Text += result.ChangedSongCount > 0
+                    ? $"  ·  loaded '{result.Name}' ({result.ChangedSongCount:N0} changed)"
+                    : $"  ·  '{result.Name}' already active";
+            }
+            catch (Exception exception)
+            {
+                SetEditing(false);
+                MessageBox.Show(
+                    Window.GetWindow(this),
+                    exception.Message,
+                    "Load Songs Loadout Failed",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Error);
+                UpdateStatus();
+            }
         }
 
         private async void RefreshButton_Click(object sender, RoutedEventArgs e)

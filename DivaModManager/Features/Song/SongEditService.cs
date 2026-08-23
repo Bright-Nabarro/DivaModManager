@@ -24,6 +24,12 @@ namespace DivaModManager.Features.Song
         public int ChangedLineCount { get; init; }
     }
 
+    public sealed class SongContributionState
+    {
+        public SongContribution Contribution { get; init; } = new();
+        public bool Enabled { get; init; }
+    }
+
     public sealed class SongEditService
     {
         private readonly SongBackupService backupService = new();
@@ -248,6 +254,142 @@ namespace DivaModManager.Features.Song
             };
         }
 
+        public SongBatchEditResult ApplyContributionStates(
+            IEnumerable<SongContributionState> states,
+            string operation)
+        {
+            EnsureGameIsStopped();
+            var requestedStates = states.ToList();
+            if (requestedStates.Any(state => state.Contribution.IsPartiallyDisabled))
+                throw new InvalidOperationException("Partially disabled song sources cannot be changed by a loadout.");
+            if (requestedStates.Any(state => !state.Contribution.IsEditable))
+                throw new InvalidOperationException("A Songs loadout can only change mod_pv_db.txt sources.");
+
+            var changedStates = requestedStates
+                .Where(state => state.Enabled == state.Contribution.IsDisabled)
+                .ToList();
+            if (changedStates.Count == 0)
+                return new SongBatchEditResult();
+
+            var prepared = new List<PreparedDatabaseEdit>();
+            try
+            {
+                foreach (var databaseGroup in changedStates.GroupBy(
+                    state => state.Contribution.DatabasePath,
+                    StringComparer.OrdinalIgnoreCase))
+                {
+                    var representative = databaseGroup.First().Contribution;
+                    ValidateEditableTarget(representative);
+                    var originalBytes = File.ReadAllBytes(representative.DatabasePath);
+                    var document = PvDbDocument.Load(representative.DatabasePath);
+                    EnsureExpectedVersion(representative, document);
+                    if (databaseGroup.Any(state => !state.Contribution.DatabaseSha256.Equals(document.Sha256, StringComparison.OrdinalIgnoreCase)))
+                        throw new InvalidOperationException("The Songs loadout references inconsistent versions of one database.");
+
+                    var desiredByPvId = databaseGroup.ToDictionary(state => state.Contribution.PvId, state => state.Enabled);
+                    var targetRecords = document.Records.Where(record => desiredByPvId.ContainsKey(record.PvId)).ToList();
+                    if (targetRecords.Select(record => record.PvId).Distinct().Count() != desiredByPvId.Count)
+                        throw new InvalidOperationException("A song referenced by the loadout no longer exists in its database.");
+
+                    var lineContents = document.Lines.Select(line => line.Content).ToList();
+                    var changedIndexes = new HashSet<int>();
+                    var operationId = Guid.NewGuid().ToString("N");
+                    foreach (var record in targetRecords)
+                    {
+                        var shouldEnable = desiredByPvId[record.PvId];
+                        if (shouldEnable && record.IsManagerDisabled)
+                        {
+                            lineContents[record.LineNumber - 1] = record.ActiveContent;
+                            changedIndexes.Add(record.LineNumber - 1);
+                        }
+                        else if (!shouldEnable && !record.IsManagerDisabled)
+                        {
+                            lineContents[record.LineNumber - 1] = $"{PvDbDocument.DisabledMarker}{operationId} {record.OriginalContent}";
+                            changedIndexes.Add(record.LineNumber - 1);
+                        }
+                    }
+
+                    EnsureOnlySelectedLinesChanged(document, lineContents, changedIndexes);
+                    var resultBytes = document.Encode(lineContents);
+                    var temporaryPath = CreateTemporaryPath(representative.DatabasePath, operationId);
+                    File.WriteAllBytes(temporaryPath, resultBytes);
+                    try
+                    {
+                        ValidateDesiredStates(temporaryPath, desiredByPvId);
+                        var backup = backupService.CreateBackup(
+                            representative,
+                            document,
+                            originalBytes,
+                            resultBytes,
+                            operation,
+                            operationId,
+                            changedIndexes.Count);
+                        prepared.Add(new PreparedDatabaseEdit
+                        {
+                            TargetPath = representative.DatabasePath,
+                            TemporaryPath = temporaryPath,
+                            OriginalBytes = originalBytes,
+                            ResultSha256 = SongBackupService.CalculateSha256(resultBytes),
+                            Backup = backup,
+                            SongCount = desiredByPvId.Count,
+                            ChangedLineCount = changedIndexes.Count,
+                        });
+                    }
+                    catch
+                    {
+                        TryDeleteTemporaryFile(temporaryPath);
+                        throw;
+                    }
+                }
+
+                var replaced = new List<PreparedDatabaseEdit>();
+                try
+                {
+                    foreach (var edit in prepared)
+                    {
+                        ReplaceWithRollback(
+                            edit.TemporaryPath,
+                            edit.TargetPath,
+                            edit.OriginalBytes,
+                            edit.Backup,
+                            edit.ResultSha256);
+                        replaced.Add(edit);
+                    }
+                }
+                catch (Exception writeException)
+                {
+                    var rollbackErrors = new List<Exception>();
+                    foreach (var edit in replaced.AsEnumerable().Reverse())
+                    {
+                        try
+                        {
+                            File.WriteAllBytes(edit.TargetPath, edit.OriginalBytes);
+                        }
+                        catch (Exception rollbackException)
+                        {
+                            rollbackErrors.Add(rollbackException);
+                        }
+                    }
+
+                    if (rollbackErrors.Count > 0)
+                        throw new AggregateException("Loading the Songs loadout failed and at least one database could not be rolled back. Use the generated backup snapshots.", new[] { writeException }.Concat(rollbackErrors));
+                    throw new IOException("Loading the Songs loadout failed; all already changed databases were rolled back.", writeException);
+                }
+
+                return new SongBatchEditResult
+                {
+                    DatabaseCount = prepared.Count,
+                    SongCount = prepared.Sum(edit => edit.SongCount),
+                    ChangedLineCount = prepared.Sum(edit => edit.ChangedLineCount),
+                };
+            }
+            finally
+            {
+                foreach (var edit in prepared)
+                    TryDeleteTemporaryFile(edit.TemporaryPath);
+            }
+        }
+
         private static void EnsureGameIsStopped()
         {
             Process[] processes;
@@ -329,6 +471,19 @@ namespace DivaModManager.Features.Song
             var editedDocument = PvDbDocument.Load(filePath);
             if (editedDocument.Records.Any(record => pvIds.Contains(record.PvId) && record.IsManagerDisabled))
                 throw new InvalidDataException("Not all Manager markers were removed from the selected song scope.");
+        }
+
+        private static void ValidateDesiredStates(string filePath, IReadOnlyDictionary<uint, bool> desiredByPvId)
+        {
+            var editedDocument = PvDbDocument.Load(filePath);
+            foreach (var desired in desiredByPvId)
+            {
+                var records = editedDocument.Records.Where(record => record.PvId == desired.Key).ToList();
+                if (records.Count == 0
+                    || (desired.Value && records.Any(record => record.IsManagerDisabled))
+                    || (!desired.Value && records.Any(record => !record.IsManagerDisabled)))
+                    throw new InvalidDataException($"PV ID {desired.Key} did not reach the requested loadout state.");
+            }
         }
 
         private static void ReplaceWithRollback(
@@ -429,6 +584,17 @@ namespace DivaModManager.Features.Song
             {
                 // A stale temporary file is harmless and must not hide the original edit result.
             }
+        }
+
+        private sealed class PreparedDatabaseEdit
+        {
+            public string TargetPath { get; init; } = string.Empty;
+            public string TemporaryPath { get; init; } = string.Empty;
+            public byte[] OriginalBytes { get; init; } = Array.Empty<byte>();
+            public string ResultSha256 { get; init; } = string.Empty;
+            public SongBackupRecord Backup { get; init; } = new();
+            public int SongCount { get; init; }
+            public int ChangedLineCount { get; init; }
         }
     }
 }

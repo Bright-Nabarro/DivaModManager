@@ -139,6 +139,7 @@ namespace DivaModManager.Features.Song
     {
         public IReadOnlyList<SongEntry> Songs { get; init; } = Array.Empty<SongEntry>();
         public IReadOnlyList<EffectiveSongMod> ActiveMods { get; init; } = Array.Empty<EffectiveSongMod>();
+        public IReadOnlyList<string> EnabledModNames { get; init; } = Array.Empty<string>();
         public IReadOnlyList<string> Warnings { get; init; } = Array.Empty<string>();
         public int ScannedDatabaseCount { get; init; }
         public int ParsedContributionCount { get; init; }

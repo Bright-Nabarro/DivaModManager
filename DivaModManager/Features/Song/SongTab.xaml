@@ -26,6 +26,8 @@
                 <ColumnDefinition Width="Auto"/>
                 <ColumnDefinition Width="Auto"/>
                 <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition Width="150"/>
+                <ColumnDefinition Width="Auto"/>
                 <ColumnDefinition Width="*"/>
                 <ColumnDefinition Width="Auto"/>
             </Grid.ColumnDefinitions>
@@ -72,7 +74,7 @@
 
             <TextBlock
                 x:Name="StatusTextBlock"
-                Grid.Column="5"
+                Grid.Column="7"
                 Margin="14,0"
                 VerticalAlignment="Center"
                 FontFamily="{StaticResource DmmFont}"
@@ -119,11 +121,38 @@
                 FontFamily="{StaticResource DmmFont}"
                 FontSize="14"
                 Foreground="#f2f2f2"
-                ToolTip="Open config/SongBackups."/>
+                ToolTip="Open config/backup/Songs."/>
+
+            <ComboBox
+                x:Name="SongLoadoutBox"
+                Grid.Column="5"
+                Height="34"
+                Margin="8,0,4,0"
+                VerticalContentAlignment="Center"
+                DisplayMemberPath="Name"
+                IsEditable="True"
+                IsTextSearchEnabled="True"
+                SelectionChanged="SongLoadoutBox_SelectionChanged"
+                ToolTip="Select a saved Songs loadout to load it, or type a new name and click Save."/>
+
+            <Button
+                x:Name="SaveSongLoadoutButton"
+                Grid.Column="6"
+                Width="64"
+                Height="34"
+                Margin="0,0,4,0"
+                Click="SaveSongLoadoutButton_Click"
+                Background="#202020"
+                BorderBrush="#424242"
+                Content="Save"
+                FontFamily="{StaticResource DmmFont}"
+                FontSize="14"
+                Foreground="#f2f2f2"
+                ToolTip="Save the current per-song Enabled states."/>
 
             <TextBlock
                 x:Name="LoadingTextBlock"
-                Grid.Column="6"
+                Grid.Column="8"
                 VerticalAlignment="Center"
                 FontFamily="{StaticResource DmmFont}"
                 FontSize="15"

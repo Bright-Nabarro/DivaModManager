@@ -12,6 +12,7 @@ namespace DivaModManager.Features.Song
     public sealed class EffectiveModLoadResult
     {
         public IReadOnlyList<EffectiveSongMod> Mods { get; init; } = Array.Empty<EffectiveSongMod>();
+        public IReadOnlyList<string> EnabledModNames { get; init; } = Array.Empty<string>();
         public IReadOnlyList<string> Warnings { get; init; } = Array.Empty<string>();
     }
 
@@ -28,6 +29,7 @@ namespace DivaModManager.Features.Song
         {
             var warnings = new List<string>();
             var mods = new List<EffectiveSongMod>();
+            var enabledModNames = new List<string>();
             if (string.IsNullOrWhiteSpace(modsDirectory) || !Directory.Exists(modsDirectory))
             {
                 warnings.Add($"Mods directory was not found: {modsDirectory}");
@@ -59,6 +61,8 @@ namespace DivaModManager.Features.Song
                     && !enabled)
                     continue;
 
+                enabledModNames.Add(modName);
+
                 var includeRoots = ReadStringArray(config, "include")
                     .Where(include => !string.IsNullOrWhiteSpace(include))
                     .Select(include => TryResolveIncludeRoot(modDirectory, include, warnings))
@@ -82,6 +86,7 @@ namespace DivaModManager.Features.Song
             return new EffectiveModLoadResult
             {
                 Mods = mods,
+                EnabledModNames = enabledModNames,
                 Warnings = warnings,
             };
         }
