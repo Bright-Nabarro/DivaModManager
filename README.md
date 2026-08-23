@@ -69,7 +69,6 @@ This fork focuses specifically on improving compatibility with Steam Deck and St
 - 根据 `sabi` 等预览时间字段生成试听片段、波形和响度归一化，而不是默认从歌曲开头播放。
 - 显示歌词、PV 视频、舞台、模块、动作、缩略图和数据库之间的依赖图，并检测缺失资源。
 - 为压缩包内资源建立按需解包与缓存层，限制磁盘占用并提供缓存清理。
-- 自动重映射冲突歌曲 ID，并同步修改 PV DB、谱面、缩略图、sprite/texture/object database 和所有文件名/引用。该功能风险很高，必须在掌握完整引用关系后单独设计，不能用简单文本替换实现。
 - Songs Loadout 的导入/导出、重命名、删除、跨 Mod 更新迁移和差异预览。
 
 TODO 目前仅作为方向记录；开始实现前需要针对 MikuMikuLibrary、FARC/SPR/USM/DSC 格式和 DML 新版缩略图加载规则另做专项研究。
